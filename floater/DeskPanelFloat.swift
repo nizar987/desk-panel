@@ -14,6 +14,8 @@ let columnHeightRatio: CGFloat = 0.6 // the panel is at most 40% of the screen, 
 let offsetKey = "panelOffset" // how far the user dragged the panel from its default spot, [dx, dy]
 let upKey = "panelUp" // true when the panel was dropped in the lower half of the screen, so it opens upward
 let edge: CGFloat = 8 // gap between the panel and the window edge it hangs from, same as TOP in index.jsx
+let pillHeight: CGFloat = 50 // the collapsed panel, kept in view at least this much
+let panelHalfWidth: CGFloat = 170 // half of the 340 px panel
 
 final class FloatPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -140,10 +142,26 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         if !notch, let o = UserDefaults.standard.array(forKey: offsetKey) as? [CGFloat], o.count == 2 {
             frame.origin.x += o[0]
             frame.origin.y += o[1]
+            frame = onScreen(frame)
         }
         panel.setFrame(frame, display: true)
         web.frame = NSRect(x: -(full.width - frame.width) / 2, y: up ? 0 : frame.height - pageHeight, width: full.width, height: pageHeight)
         web.evaluateJavaScript("document.documentElement.classList.toggle('dp-up', \(up))")
+    }
+
+    // Keeps the panel in view: the edge it opens from stays inside the visible screen with room for the pill, and
+    // the panel stays inside left to right. Without this a panel dropped while open, its bottom below the screen,
+    // would shrink to a pill out of sight.
+    private func onScreen(_ f: NSRect) -> NSRect {
+        let vf = screen.visibleFrame
+        var f = f
+        f.origin.x = min(max(f.midX, vf.minX + panelHalfWidth), vf.maxX - panelHalfWidth) - f.width / 2
+        if up { // panel bottom = window bottom + edge
+            f.origin.y = min(max(f.minY, vf.minY), vf.maxY - pillHeight - edge)
+        } else { // panel top = window top - edge
+            f.origin.y = min(max(f.maxY, vf.minY + pillHeight + edge), vf.maxY) - f.height
+        }
+        return f
     }
 
     private var defaultFrame: NSRect {
