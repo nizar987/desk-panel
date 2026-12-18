@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview desk panel</title>
+<style>
+:root{color-scheme:dark;--page:#101418;--ink:#F5EFE6;--mute:rgba(245,239,230,.62);--line:rgba(255,255,255,.09);
+  --crust:#C98A4B;--crumb:#F6E3C1;--face:#3B2A20;--blush:#F2A5A0;
+  --wait:#F5B54A;--work:#7CC4FF;--done:#8BD17C;--you:#D9CFC2;--hot:#FF6B5E}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:32px;line-height:1.1;margin:0 0 6px;font-weight:700}
+.lede{color:var(--mute);margin:0 0 18px;max-width:70ch}
+
+/* desktop mock */
+.stage{position:relative;height:800px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#1d3b53}
+.wall{position:absolute;inset:0;width:100%;height:100%}
+.menubar{position:absolute;top:0;left:0;right:0;height:26px;background:rgba(20,24,28,.45);backdrop-filter:blur(20px);display:flex;align-items:center;gap:18px;padding:0 14px;font-size:13px;color:#fff}
+.menubar b{font-weight:700}.menubar .sp{flex:1}
+.notch{position:absolute;top:0;left:50%;transform:translateX(-50%);width:190px;height:30px;background:#000;border-radius:0 0 14px 14px}
+
+.panel{position:absolute;top:38px;left:50%;transform:translateX(-50%);width:340px;max-width:calc(100% - 20px);max-height:calc(100% - 50px);overflow:auto;
+  background:rgba(26,22,20,.74);backdrop-filter:blur(26px) saturate(1.4);-webkit-backdrop-filter:blur(26px) saturate(1.4);
+  border:1px solid rgba(255,255,255,.09);border-radius:20px;padding:14px;font-size:13px;line-height:1.4;box-shadow:0 20px 60px rgba(0,0,0,.4);scrollbar-width:none}
+.panel::-webkit-scrollbar{display:none}
+.head{display:grid;grid-template-columns:76px 1fr;gap:10px;align-items:center}
+.tawar{width:76px;height:76px;cursor:pointer;display:block;overflow:visible}
+.time{font-size:30px;font-weight:650;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.date{color:var(--mute);margin-top:3px}
+.cap{margin-top:6px;display:flex;gap:6px;align-items:center;font-weight:550}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--you);flex:none}
+
+/* minimal mode: a pill under the notch */
+.panel{transition:border-radius .25s ease,padding .25s ease}
+.sum{display:none;align-items:center;gap:12px;white-space:nowrap;font-weight:550}
+.sum span{display:inline-flex;align-items:center;gap:5px}
+.sum .m{color:var(--mute);font-weight:500;font-variant-numeric:tabular-nums}
+.panel.min{width:auto;padding:4px 16px 4px 6px;border-radius:999px;overflow:visible}
+.panel.min .head{grid-template-columns:40px auto;gap:6px}
+.panel.min .head>div{display:flex;align-items:center;gap:12px}
+.panel.min .tawar{width:40px;height:40px}
+.panel.min .time{font-size:17px}
+.panel.min .date,.panel.min .cap,.panel.min #ask,.panel.min .sec{display:none}
+.panel.min .sum{display:flex}
+.panel:not(.min){animation:grow .22s ease-out}
+
+/* notch mode: solid black panel drawn behind a transparent menu bar, so it reads as the notch growing down */
+.stage.notchmode .menubar{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;z-index:3}
+.stage.notchmode .notch{z-index:4}
+.stage.notchmode .panel{z-index:1;top:0;background:#000;backdrop-filter:none;-webkit-backdrop-filter:none;border:0;border-radius:0 0 24px 24px;padding-top:40px;min-width:230px;box-shadow:0 14px 40px rgba(0,0,0,.45)}
+.stage.notchmode .panel.min{padding:32px 18px 6px 8px;border-radius:0 0 24px 24px}
+@keyframes grow{from{opacity:.6;transform:translateX(-50%) scale(.96)}}
+
+.sec{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.sec h2{font-size:13px;font-weight:600;color:var(--mute);margin:0 0 8px;display:flex;justify-content:space-between}
+
+/* permission card */
+.ask{margin-top:12px;background:rgba(245,181,74,.11);border:1px solid rgba(245,181,74,.5);border-radius:14px;padding:12px}
+.ask .top{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.ask .who{display:flex;align-items:center;gap:6px}
+.ask .what{font-size:14px;font-weight:650;margin:8px 0 6px}
+.ask pre{margin:0;background:rgba(0,0,0,.38);border-radius:9px;padding:8px 10px;font:13px/1.45 ui-monospace,"SF Mono",Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;}
+.ask pre code{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font:inherit}
+.ask pre.open code{display:block}
+.more{background:none;border:0;color:var(--wait);font:inherit;padding:4px 0;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.ask .meta{color:var(--mute);display:flex;justify-content:space-between;align-items:center;margin-top:2px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.btn{height:36px;border-radius:10px;font:600 14px/1 inherit;font-family:inherit;cursor:pointer;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:var(--ink)}
+.btn.yes{background:var(--crumb);color:#2a1d14;border-color:var(--crumb)}
+.btn:hover{filter:brightness(1.08)}
+.btn:focus-visible,.chip:focus-visible,.more:focus-visible,.term:focus-visible{outline:2px solid var(--work);outline-offset:2px}
+.term{display:block;margin:8px auto 0;background:none;border:0;color:var(--mute);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px;padding:4px}
+
+/* sessions */
+.badge{font-size:12px;font-weight:700;padding:2px 7px;border-radius:6px;line-height:1.35;flex:none}
+.b-Claude{background:#D97757;color:#1b0f0a}.b-Gemini{background:#8AB4F8;color:#0b1a33}.b-Codex{background:#E8E6E3;color:#151515}
+.row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0}
+.row .p{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .a{color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .s{text-align:right;white-space:nowrap}
+.row .s span{display:inline-flex;align-items:center;gap:5px}
+.row .d{color:var(--mute);font-variant-numeric:tabular-nums}
+.empty{color:var(--mute);padding:4px 0}
+.warn{color:var(--wait)}
+
+/* stats */
+.stat{display:grid;grid-template-columns:54px minmax(0,1fr) 96px;gap:10px;align-items:center;padding:4px 0}
+.stat .l{color:var(--mute)}
+.stat .v{text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:3px;background:var(--crumb);transition:width .6s ease}
+.bar i.mid{background:var(--wait)}.bar i.hi{background:var(--hot)}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:4px 0;font-variant-numeric:tabular-nums}
+.kv .l{color:var(--mute)}
+.np{display:flex;gap:8px;align-items:center;padding:6px 0 0}
+.np svg{flex:none}
+.np div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* covering app window + notification */
+.win{position:absolute;top:44px;left:50%;transform:translateX(-50%);width:min(760px,92%);height:62%;background:#1e1f22;border-radius:12px;box-shadow:0 30px 80px rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.08);display:none;overflow:hidden}
+.win .wtb{height:30px;background:#2a2b2f;display:flex;gap:7px;align-items:center;padding:0 12px}
+.win .wtb i{width:11px;height:11px;border-radius:50%;background:#555}
+.win .code{padding:16px 18px;font:13px/1.9 ui-monospace,Menlo,monospace;color:#9aa4b2}
+.win .code b{color:#c9a0ff;font-weight:400}.win .code em{color:#8fd3a8;font-style:normal}
+.stage.cover .win{display:block}
+.toast{position:absolute;z-index:5;top:36px;right:12px;width:320px;max-width:calc(100% - 24px);background:rgba(40,40,44,.85);backdrop-filter:blur(20px);border-radius:14px;padding:10px 12px;display:none;gap:10px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:13px;animation:slide .35s ease}
+.stage.cover.pending .toast{display:flex}
+.toast .t{font-weight:650}.toast .m{color:var(--mute)}
+@keyframes slide{from{transform:translateX(30px);opacity:0}}
+
+/* controls */
+.ctl{margin-top:18px;display:grid;gap:10px}
+.ctl h2{font-size:18px;margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:#1a2027;color:var(--ink);font:500 15px/1 inherit;font-family:inherit;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--crumb);color:#2a1d14;border-color:var(--crumb)}
+.hint{color:var(--mute);margin:0}
+.now{margin:0}.now b{color:var(--crumb)}
+.note{color:var(--mute);font-size:13px;margin:6px 0 0}
+
+/* gallery */
+.galsec{margin-top:32px}.galsec h2{font-size:24px;margin:0 0 4px}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:14px}
+.gal figure{margin:0;background:#1a1f25;border-radius:16px;padding:16px 12px 12px;display:grid;justify-items:center;gap:8px;text-align:center}
+.gal .tawar{width:112px;height:112px;cursor:default}
+.gal figcaption{display:grid;gap:2px;font-size:14px}.gal figcaption span{color:var(--mute);font-size:13px}
+.gal .a-squash .tb,.gal .a-jump .tb{animation-duration:1.3s;animation-iteration-count:infinite}
+.gal .a-nod .tb,.gal .a-headshake .tb{animation-iteration-count:infinite}
+
+/* Tawar parts + motion */
+.tawar [data-part]{display:none}
+.tawar .on{display:inline}
+.tawar .crust{fill:var(--crust);transition:fill .6s}.tawar .crumb{fill:var(--crumb);transition:fill .6s}
+.tawar.burnt{--crust:#6E3F1D;--crumb:#E3C08E}
+.tawar .ink{stroke:var(--face);stroke-width:2.4;stroke-linecap:round;fill:none}
+.tawar .fill{fill:var(--face)}
+.tb,.eg,.steam path,.notes text,.zzz text,.stars,.paw{transform-box:fill-box}
+.tb{transform-origin:50% 100%}
+.eg{transform-origin:50% 50%}
+.eg.blink{transform:scaleY(.12)}
+.eg{transition:transform .08s}
+.a-breathe .tb{animation:breathe 3.6s ease-in-out infinite}
+.a-hop .tb{animation:hop .6s ease-in-out infinite}
+.a-shake .tb{animation:shake .12s linear infinite}
+.a-droop .tb{transform:scale(.9,.94) skewX(-5deg)}
+.a-type .tb{animation:typing .3s ease-in-out infinite}
+.a-dance .tb{animation:dance .5s ease-in-out infinite alternate}
+.a-slump .tb{transform:rotate(-11deg) translateX(-3px)}
+.a-squash .tb{animation:squash .45s ease-out}
+.a-wobble .tb{animation:wobble .35s ease-in-out infinite alternate}
+.a-nod .tb{animation:nod .45s ease-in-out 2}
+.a-headshake .tb{animation:hshake .14s linear 5}
+.a-jump .tb{animation:jump .5s ease-out 2}
+.steam path{animation:rise 1.6s ease-out infinite}.steam path:nth-child(2){animation-delay:.5s}.steam path:nth-child(3){animation-delay:1s}
+.notes text,.zzz text{animation:rise 2.2s ease-out infinite}.notes text:nth-child(2),.zzz text:nth-child(2){animation-delay:.7s}.zzz text:nth-child(3){animation-delay:1.4s}
+.stars{transform-origin:50% 50%;animation:spin 1.6s linear infinite}
+.paw{transform-origin:20% 90%;animation:wave .3s ease-in-out infinite alternate}
+
+@keyframes breathe{50%{transform:scale(1.025,.975)}}
+@keyframes hop{50%{transform:translateY(-5px)}}
+@keyframes shake{0%,100%{transform:translateX(-1.4px)}50%{transform:translateX(1.4px)}}
+@keyframes typing{50%{transform:translateY(-1.2px)}}
+@keyframes dance{from{transform:rotate(-7deg) translateY(0)}to{transform:rotate(7deg) translateY(-4px)}}
+@keyframes squash{30%{transform:scale(1.18,.76)}}
+@keyframes wobble{from{transform:rotate(-5deg)}to{transform:rotate(5deg)}}
+@keyframes nod{50%{transform:translateY(4px) scaleY(.96)}}
+@keyframes hshake{0%,100%{transform:translateX(-3px)}50%{transform:translateX(3px)}}
+@keyframes jump{40%{transform:translateY(-14px) scale(.97,1.04)}80%{transform:translateY(0) scale(1.06,.94)}}
+@keyframes rise{from{transform:translateY(0);opacity:0}25%{opacity:1}to{transform:translateY(-10px);opacity:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes wave{from{transform:rotate(-18deg)}to{transform:rotate(18deg)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){h1{font-size:28px}.stage{height:860px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Preview desk panel</h1>
+  <p class="lede">Beginilah widget Übersicht-nya nanti di desktop Mac: tengah atas, tepat di bawah notch. Panel ini bisa dicoba: arahkan kursor ke panel, klik Tawar, lalu ganti kondisi di bawah.</p>
+
+  <div class="stage" id="stage">
+    <svg class="wall" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <rect width="1200" height="800" fill="#1d3b53"/>
+      <circle cx="880" cy="330" r="90" fill="#f2c46d" opacity=".9"/>
+      <path d="M0 470 C200 400 330 440 520 400 S860 360 1200 430 V800 H0Z" fill="#24525a"/>
+      <path d="M0 560 C240 500 420 560 640 520 S980 480 1200 540 V800 H0Z" fill="#2f6a5e"/>
+      <path d="M0 660 C260 620 520 680 760 640 S1060 610 1200 650 V800 H0Z" fill="#183a40"/>
+    </svg>
+    <div class="menubar" aria-hidden="true"><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span class="sp"></span><span id="mbTime"></span></div>
+    <div class="notch" aria-hidden="true"></div>
+
+    <section class="panel" id="panel" aria-label="Desk panel">
+      <div class="head">
+        <svg class="tawar a-breathe" id="tawar" viewBox="-12 -16 124 120" role="img" aria-label="Tawar si kucing roti">
+          <g class="tb">
+            <g data-part="sign">
+              <path d="M8 76 V36" stroke="#8a5a2b" stroke-width="3" stroke-linecap="round"/>
+              <rect x="-4" y="18" width="24" height="20" rx="3" fill="#F5B54A" stroke="#3B2A20" stroke-width="1.5"/>
+              <text x="8" y="34" text-anchor="middle" font-size="16" font-weight="800" fill="#3B2A20">!</text>
+              <ellipse cx="14" cy="70" rx="5" ry="5.5" class="crust"/>
+            </g>
+            <path d="M80 86 C95 88 99 71 90 67" stroke="var(--crust)" stroke-width="5" stroke-linecap="round" fill="none"/>
+            <path class="crust" d="M27 19 L23 3 L40 12 Z M73 19 L77 3 L60 12 Z"/>
+            <path d="M28 15 L26 8 L34 12 Z M72 15 L74 8 L66 12 Z" fill="var(--blush)"/>
+            <path class="crust" d="M20 94 L20 50 C9 47 7 24 25 20 C32 7 68 7 75 20 C93 24 91 47 80 50 L80 94 Q80 98 76 98 L24 98 Q20 98 20 94 Z"/>
+            <path class="crumb" transform="translate(50 58) scale(.84) translate(-50 -58)" d="M20 94 L20 50 C9 47 7 24 25 20 C32 7 68 7 75 20 C93 24 91 47 80 50 L80 94 Q80 98 76 98 L24 98 Q20 98 20 94 Z"/>
+            <ellipse cx="31" cy="62" rx="5" ry="3" fill="var(--blush)" opacity=".85"/>
+            <ellipse cx="69" cy="62" rx="5" ry="3" fill="var(--blush)" opacity=".85"/>
+            <g class="eg">
+              <g data-part="eyes" class="look"><circle class="fill" cx="39" cy="54" r="3.4"/><circle class="fill" cx="61" cy="54" r="3.4"/></g>
+              <g data-part="eyesHappy"><path class="ink" d="M34 56 q5 -6 10 0 M56 56 q5 -6 10 0"/></g>
+              <g data-part="eyesSleep"><path class="ink" d="M34 53 q5 5 10 0 M56 53 q5 5 10 0"/></g>
+              <g data-part="eyesHalf"><path class="ink" d="M34 53 h10 M56 53 h10"/><path class="fill" d="M35 53 a4 4 0 0 0 8 0Z M57 53 a4 4 0 0 0 8 0Z"/></g>
+              <g data-part="eyesWide"><circle cx="39" cy="54" r="5.6" fill="#fff" stroke="var(--face)" stroke-width="1.8"/><circle cx="61" cy="54" r="5.6" fill="#fff" stroke="var(--face)" stroke-width="1.8"/><circle class="fill" cx="39" cy="54" r="2"/><circle class="fill" cx="61" cy="54" r="2"/></g>
+              <g data-part="eyesX"><path class="ink" d="M35 50 l8 8 M43 50 l-8 8 M57 50 l8 8 M65 50 l-8 8"/></g>
+            </g>
+            <g data-part="brows"><path class="ink" d="M34 45 L44 48 M66 45 L56 48"/></g>
+            <g data-part="angry"><path class="ink" d="M33 42 L44 49 M67 42 L56 49"/></g>
+            <g data-part="smile"><path class="ink" d="M44 63 q3 4 6 0 q3 4 6 0"/></g>
+            <g data-part="flat"><path class="ink" d="M45 64 h10"/></g>
+            <g data-part="o"><ellipse class="fill" cx="50" cy="65" rx="3" ry="3.6"/></g>
+            <g data-part="frown"><path class="ink" d="M45 67 q5 -5 10 0"/></g>
+            <g data-part="wavy"><path class="ink" d="M43 65 q2.3 -2.4 4.6 0 t4.6 0 t4.6 0"/></g>
+            <g data-part="glasses"><circle cx="39" cy="54" r="7.5" fill="rgba(255,255,255,.25)" stroke="var(--face)" stroke-width="2"/><circle cx="61" cy="54" r="7.5" fill="rgba(255,255,255,.25)" stroke="var(--face)" stroke-width="2"/><path class="ink" d="M46.5 54 h7"/></g>
+            <g data-part="laptop"><rect x="33" y="69" width="34" height="15" rx="2" fill="#8e98a3"/><circle cx="50" cy="76.5" r="2.2" fill="#c9d1d9"/><rect x="28" y="84" width="44" height="4" rx="1.5" fill="#6b7580"/></g>
+            <g data-part="sweat"><path d="M80 34 q-5 7 0 10 q5 -3 0 -10Z" fill="#8fd3ff"/></g>
+            <g data-part="paw" class="paw"><ellipse cx="88" cy="56" rx="5" ry="6" class="crust"/></g>
+          </g>
+          <g data-part="steam" class="steam"><path d="M38 0 q-3 -4 0 -8 t0 -8" stroke="rgba(255,255,255,.75)" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M50 -2 q-3 -4 0 -8 t0 -8" stroke="rgba(255,255,255,.75)" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M62 0 q-3 -4 0 -8 t0 -8" stroke="rgba(255,255,255,.75)" stroke-width="2" fill="none" stroke-linecap="round"/></g>
+          <g data-part="notes" class="notes"><text x="92" y="22" font-size="16" fill="var(--crumb)">♪</text><text x="0" y="14" font-size="14" fill="var(--crumb)">♫</text></g>
+          <g data-part="zzz" class="zzz"><text x="80" y="22" font-size="9" fill="var(--crumb)" font-weight="700">z</text><text x="88" y="12" font-size="11" fill="var(--crumb)" font-weight="700">z</text><text x="97" y="0" font-size="13" fill="var(--crumb)" font-weight="700">z</text></g>
+          <g data-part="stars" class="stars"><text x="30" y="2" font-size="12" fill="#F5B54A">✦</text><text x="62" y="-4" font-size="10" fill="#F5B54A">✦</text><text x="46" y="-12" font-size="9" fill="#F5B54A">✦</text></g>
+        </svg>
+        <div>
+          <div class="time" id="time"></div>
+          <div class="date" id="date"></div>
+          <div class="cap" aria-live="polite"><span class="dot" id="capDot"></span><span id="cap"></span></div>
+          <div class="sum" id="sum"></div>
+        </div>
+      </div>
+      <div id="ask" aria-live="polite"></div>
+      <div class="sec" id="sessions"></div>
+      <div class="sec" id="stats"></div>
+    </section>
+
+    <div class="win" aria-hidden="true">
+      <div class="wtb"><i></i><i></i><i></i></div>
+      <div class="code"><b>export const</b> refreshFrequency = 1000;<br><b>export const</b> command = <em>"bash desk-panel.widget/panel.sh"</em>;<br><br><b>export const</b> updateState = (event, prev) =&gt; {<br>&nbsp;&nbsp;<b>if</b> (event.error) <b>return</b> prev;<br>&nbsp;&nbsp;…<br>};</div>
+    </div>
+    <div class="toast" role="status">
+      <svg width="34" height="34" viewBox="-12 -16 124 120" aria-hidden="true"><path fill="#C98A4B" d="M27 19 L23 3 L40 12 Z M73 19 L77 3 L60 12 Z M20 94 L20 50 C9 47 7 24 25 20 C32 7 68 7 75 20 C93 24 91 47 80 50 L80 94 Q80 98 76 98 L24 98 Q20 98 20 94 Z"/><circle cx="39" cy="54" r="4" fill="#3B2A20"/><circle cx="61" cy="54" r="4" fill="#3B2A20"/></svg>
+      <div><div class="t">Desk panel</div><div class="m" id="toastMsg"></div></div>
+    </div>
+  </div>
+
+  <div class="ctl">
+    <h2>Coba kondisi</h2>
+    <div class="chips" id="scen"></div>
+    <div class="chips" id="size">
+      <button class="chip" data-size="full" aria-pressed="true">Ukuran penuh</button>
+      <button class="chip" data-size="min" aria-pressed="false">Mode minimal</button>
+      <button class="chip" data-size="notch" aria-pressed="false">Menyatu dengan notch (uji coba)</button>
+    </div>
+    <div class="chips">
+      <button class="chip" id="cover" aria-pressed="false">Jendela app menutupi panel</button>
+      <button class="chip" id="finish">Picu: sesi AI selesai</button>
+    </div>
+    <p class="now">Ekspresi Tawar sekarang: <b id="moodName"></b></p>
+    <p class="hint">Urutan prioritas ekspresi: menunggu izin → panik → lapar → fokus → joget → ngantuk → sibuk → santai.</p>
+    <p class="note">Semua sesi, angka, dan lagu di preview ini adalah contoh. Data Mac bergerak acak tiap detik.</p>
+  </div>
+
+  <section class="galsec">
+    <h2>Semua ekspresi Tawar</h2>
+    <p class="hint">Di panel, Tawar berukuran sekitar 64 px. Di sini diperbesar supaya detailnya terlihat. Reaksi sesaat diputar berulang.</p>
+    <div class="gal" id="gal"></div>
+  </section>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const fmt = (n, d = 1) => n.toLocaleString('id-ID', { maximumFractionDigits: d, minimumFractionDigits: d });
+const ST = { kerja: ['Bekerja', 'var(--work)'], izin: ['Menunggu izin', 'var(--wait)'], kamu: ['Menunggu kamu', 'var(--you)'], selesai: ['Selesai', 'var(--done)'], terminal: ['Dijawab di terminal', 'var(--you)'] };
+const ORDER = { izin: 0, kerja: 1, kamu: 2, terminal: 3, selesai: 4 };
+
+const base = () => [
+  { id: 1, agent: 'Claude', proj: 'desk-panel', act: 'Edit index.jsx', st: 'kerja', t: 192 },
+  { id: 2, agent: 'Gemini', proj: 'landing-page', act: 'Membaca 12 file', st: 'kerja', t: 75 },
+  { id: 3, agent: 'Codex', proj: 'api-server', act: 'Menunggu prompt baru', st: 'kamu', t: 540 },
+];
+const reqsFor = () => [
+  { sid: 1, agent: 'Claude', proj: 'desk-panel', what: 'Ingin menjalankan perintah', body: 'npm run build && rm -rf dist/.cache && node scripts/check-bundle.mjs --max-size 250kb', t: 12 },
+  { sid: 2, agent: 'Gemini', proj: 'landing-page', what: 'Ingin mengubah file', body: 'src/components/Hero.tsx (+48 −12 baris)', t: 3 },
+];
+const SCEN = {
+  'Normal': () => ({ sessions: base(), reqs: [], cpu: 32, batt: 78, charging: false, music: null }),
+  'AI minta izin': () => ({ sessions: base().map(s => s.id < 3 ? { ...s, st: 'izin', act: s.id === 1 ? 'Bash: npm run build' : 'Tulis Hero.tsx' } : s), reqs: reqsFor(), cpu: 26, batt: 78, charging: false, music: null }),
+  'CPU panik': () => ({ sessions: base(), reqs: [], cpu: 93, batt: 64, charging: true, music: null }),
+  'Baterai lemah': () => ({ sessions: base(), reqs: [], cpu: 22, batt: 14, charging: false, music: null }),
+  'Musik diputar': () => ({ sessions: [{ ...base()[0], st: 'selesai', act: 'Semua tes lulus', t: 40 }], reqs: [], cpu: 18, batt: 88, charging: true, music: { title: 'Sore di Jalan Braga', artist: 'Kota Kecil', app: 'Spotify' } }),
+  'Tengah malam': () => ({ sessions: [], reqs: [], cpu: 9, batt: 92, charging: true, music: null, clock: [23, 41] }),
+  'CPU sibuk': () => ({ sessions: [base()[2]], reqs: [], cpu: 63, batt: 70, charging: false, music: null }),
+  'Tidak ada sesi': () => ({ sessions: [], reqs: [], cpu: 12, batt: 81, charging: false, music: null }),
+  'Bridge mati': () => ({ sessions: [], reqs: [], cpu: 28, batt: 77, charging: false, music: null, bridge: false }),
+};
+const MOODS = {
+  santai: { p: ['eyes', 'smile'], a: 'breathe', name: 'Santai' },
+  izin: { p: ['eyes', 'o', 'sign'], a: 'hop', name: 'Menunggu izin' },
+  panik: { p: ['eyesWide', 'o', 'sweat', 'steam'], a: 'shake', burnt: true, name: 'Panik (gosong)' },
+  lapar: { p: ['eyesHalf', 'wavy'], a: 'droop', name: 'Lapar' },
+  fokus: { p: ['eyes', 'flat', 'glasses', 'laptop'], a: 'type', name: 'Fokus' },
+  joget: { p: ['eyesHappy', 'smile', 'notes'], a: 'dance', name: 'Joget' },
+  ngantuk: { p: ['eyesSleep', 'flat', 'zzz'], a: 'slump', name: 'Ngantuk' },
+  sibuk: { p: ['eyes', 'flat', 'brows'], a: 'breathe', name: 'Sibuk' },
+  kesal: { p: ['eyes', 'frown', 'angry'], a: 'squash', name: 'Kesal (dicolek)' },
+  pusing: { p: ['eyesX', 'wavy', 'stars'], a: 'wobble', name: 'Pusing (dicolek 3 kali)' },
+  lambai: { p: ['eyes', 'smile', 'paw'], a: 'breathe', name: 'Melambai' },
+  angguk: { p: ['eyesHappy', 'smile'], a: 'nod', name: 'Mengangguk (diizinkan)' },
+  geleng: { p: ['eyes', 'frown'], a: 'headshake', name: 'Menggeleng (ditolak)' },
+  senang: { p: ['eyesHappy', 'smile'], a: 'jump', name: 'Lompat senang (sesi selesai)' },
+};
+
+let S = null, scen = 'Normal', reaction = null, reactTimer = 0, rx = 0, tx = 0, cpuNow = 0, openPre = false;
+
+const hour = () => S.clock ? S.clock[0] : new Date().getHours();
+function baseMood() {
+  const bridge = S.bridge !== false;
+  if (bridge && S.reqs.length) return 'izin';
+  if (cpuNow >= 85) return 'panik';
+  if (S.batt < 20 && !S.charging) return 'lapar';
+  if (bridge && S.sessions.some(s => s.st === 'kerja')) return 'fokus';
+  if (S.music) return 'joget';
+  const h = hour(); if (h >= 23 || h < 5) return 'ngantuk';
+  if (cpuNow >= 50) return 'sibuk';
+  return 'santai';
+}
+function caption(m) {
+  const r = S.reqs[0], working = S.sessions.filter(s => s.st === 'kerja').length;
+  return {
+    izin: r ? `${r.agent} butuh izin kamu` : '', panik: 'CPU kepanasan, rotinya gosong', lapar: `Baterai ${S.batt}%, Tawar lapar`,
+    fokus: `Menemani ${working} sesi AI bekerja`, joget: 'Joget bareng lagunya', ngantuk: 'Sudah malam, Tawar ngantuk', sibuk: 'Mac lagi sibuk',
+    santai: 'Semua aman', kesal: 'Jangan dicolek!', pusing: 'Pusiiing…', lambai: 'Halo!', angguk: 'Diizinkan', geleng: 'Ditolak', senang: 'Sesi selesai!',
+  }[m];
+}
+const capColor = m => ({ izin: 'var(--wait)', panik: 'var(--hot)', lapar: 'var(--hot)', fokus: 'var(--work)', senang: 'var(--done)', angguk: 'var(--done)', geleng: 'var(--hot)' }[m] || 'var(--you)');
+
+function applyMood(svg, m) {
+  const mood = MOODS[m];
+  svg.querySelectorAll('[data-part]').forEach(el => el.classList.toggle('on', mood.p.includes(el.dataset.part)));
+  svg.setAttribute('class', `tawar a-${mood.a}${mood.burnt ? ' burnt' : ''}`);
+  svg.setAttribute('aria-label', `Tawar si kucing roti: ${mood.name.toLowerCase()}`);
+}
+function paintTawar() {
+  const m = reaction || baseMood(), mood = MOODS[m];
+  applyMood($('tawar'), m);
+  $('cap').textContent = caption(m);
+  $('capDot').style.background = capColor(m);
+  $('moodName').textContent = mood.name;
+}
+function react(m, ms) {
+  clearTimeout(reactTimer); reaction = m;
+  const svg = $('tawar'); svg.classList.remove(`a-${MOODS[m].a}`); void svg.getBoundingClientRect(); // restart one-shot animation
+  paintTawar();
+  reactTimer = setTimeout(() => { reaction = null; paintTawar(); }, ms);
+}
+
+const dur = s => `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}d`;
+function renderAsk() {
+  const box = $('ask'), r = S.reqs[0];
+  $('stage').classList.toggle('pending', !!r && S.bridge !== false);
+  if (!r || S.bridge === false) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="ask">
+    <div class="top"><span class="who"><span class="badge b-${r.agent}">${r.agent}</span><b>${r.proj}</b></span><span class="date" style="margin:0">${S.reqs.length > 1 ? `1 dari ${S.reqs.length}` : ''}</span></div>
+    <div class="what">${r.what}</div>
+    <pre id="pre" class="${openPre ? 'open' : ''}"><code>${r.body}</code></pre>
+    <div class="meta"><button class="more" id="moreBtn">${openPre ? 'Ringkas' : 'Lihat semua'}</button><span id="waited">Menunggu ${dur(r.t)}</span></div>
+    <div class="btns"><button class="btn" id="deny">Tolak</button><button class="btn yes" id="allow">Izinkan</button></div>
+    <button class="term" id="term">Jawab di terminal</button></div>`;
+  $('moreBtn').onclick = () => { openPre = !openPre; renderAsk(); };
+  $('allow').onclick = () => answer('kerja', 'angguk');
+  $('deny').onclick = () => answer('kamu', 'geleng');
+  $('term').onclick = () => answer('terminal', null);
+  $('toastMsg').textContent = `${r.agent} minta izin di ${r.proj}. Buka panel untuk menjawab.`;
+}
+function answer(st, rea) {
+  const r = S.reqs[0];
+  S = { ...S, reqs: S.reqs.slice(1), sessions: S.sessions.map(s => s.id === r.sid ? { ...s, st, act: st === 'kerja' ? 'Menjalankan izin' : st === 'kamu' ? 'Ditolak, menunggu kamu' : s.act } : s) };
+  openPre = false; renderAsk(); renderSessions(); renderSum(); layout();
+  rea ? react(rea, 1400) : paintTawar();
+}
+
+function renderSessions() {
+  const el = $('sessions');
+  if (S.bridge === false) { el.innerHTML = `<h2>Sesi AI</h2><div class="empty warn">Bridge tidak berjalan. Data Mac tetap tampil.</div>`; return; }
+  const list = [...S.sessions].sort((a, b) => ORDER[a.st] - ORDER[b.st]);
+  if (!list.length) { el.innerHTML = `<h2>Sesi AI</h2><div class="empty">Tidak ada sesi AI</div>`; return; }
+  const shown = list.slice(0, 4), extra = list.length - shown.length;
+  el.innerHTML = `<h2><span>Sesi AI</span><span>${list.length} aktif</span></h2>` + shown.map(s => `
+    <div class="row"><span class="badge b-${s.agent}">${s.agent}</span>
+      <div><div class="p">${s.proj}</div><div class="a">${s.act}</div></div>
+      <div class="s"><span><i class="dot" style="background:${ST[s.st][1]}"></i>${ST[s.st][0]}</span><div class="d">${dur(s.t)}</div></div></div>`).join('')
+    + (extra > 0 ? `<div class="empty">+${extra} sesi lain</div>` : '');
+}
+
+const lvl = p => p >= 90 ? 'hi' : p >= 70 ? 'mid' : '';
+const rate = b => b >= 1048576 ? `${fmt(b / 1048576)} MB/dtk` : `${fmt(b / 1024, 0)} KB/dtk`;
+function renderStats() {
+  const ram = Math.min(15.6, 9.8 + cpuNow / 40), disk = 312;
+  const bars = [['CPU', cpuNow, `${Math.round(cpuNow)}%`], ['RAM', ram / 16 * 100, `${fmt(ram)} / 16 GB`], ['Disk', disk / 494 * 100, `${disk} / 494 GB`]];
+  $('stats').innerHTML = `<h2>Mac ini</h2>` + bars.map(([l, p, v]) => `<div class="stat"><span class="l">${l}</span><div class="bar"><i class="${lvl(p)}" style="width:${p}%"></i></div><span class="v">${v}</span></div>`).join('')
+    + `<div class="kv"><span class="l">Network</span><span>↓ ${rate(rx)} · ↑ ${rate(tx)}</span></div>`
+    + `<div class="kv"><span class="l">Baterai</span><span class="${S.batt < 20 && !S.charging ? 'warn' : ''}">${S.batt}% · ${S.charging ? 'Di-charge' : 'Pakai baterai'}</span></div>`
+    + (S.music ? `<div class="np"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 12.5V3l8-1.5V11" stroke="#F6E3C1" stroke-width="1.6" fill="none"/><circle cx="4.5" cy="12.5" r="2" fill="#F6E3C1"/><circle cx="12.5" cy="11" r="2" fill="#F6E3C1"/></svg><div><b>${S.music.title}</b> · ${S.music.artist} <span class="l" style="color:var(--mute)">(${S.music.app})</span></div></div>` : '');
+}
+
+// minimal mode: pill by default, full panel on hover or while a permission request waits
+let minimal = false, hover = false, leaveTimer = 0;
+function layout() {
+  const pending = S.bridge !== false && S.reqs.length > 0;
+  $('panel').classList.toggle('min', minimal && !hover && !pending);
+}
+function renderSum() {
+  const bridge = S.bridge !== false, n = st => S.sessions.filter(s => s.st === st).length;
+  const ai = !bridge ? ['var(--wait)', 'Bridge mati'] : S.reqs.length ? ['var(--wait)', `${S.reqs.length} butuh izin`]
+    : n('kerja') ? ['var(--work)', `${n('kerja')} bekerja`] : n('kamu') ? ['var(--you)', `${n('kamu')} menunggu kamu`] : ['var(--done)', 'Semua aman'];
+  $('sum').innerHTML = `<span><i class="dot" style="background:${ai[0]}"></i>${ai[1]}</span><span class="m">CPU ${Math.round(cpuNow)}%</span>`
+    + (S.batt < 20 && !S.charging ? `<span class="warn">${S.batt}%</span>` : '')
+    + (S.music ? `<span class="m">♪ ${S.music.title.length > 14 ? S.music.title.slice(0, 13) + '…' : S.music.title}</span>` : '');
+}
+
+function clock() {
+  const d = new Date(); if (S.clock) d.setHours(S.clock[0], S.clock[1]);
+  const t = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  $('time').textContent = t; $('mbTime').textContent = t;
+  $('date').textContent = d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+function tick() {
+  cpuNow = Math.max(2, Math.min(99, S.cpu + (Math.random() - .5) * 8));
+  rx = 200000 + Math.random() * 2600000; tx = 40000 + Math.random() * 300000;
+  S = { ...S, sessions: S.sessions.map(s => s.st === 'selesai' || s.st === 'terminal' ? s : { ...s, t: s.t + 1 }), reqs: S.reqs.map(r => ({ ...r, t: r.t + 1 })) };
+  if (S.reqs[0] && $('waited')) $('waited').textContent = `Menunggu ${dur(S.reqs[0].t)}`;
+  clock(); renderSessions(); renderStats(); renderSum(); layout(); if (!reaction) paintTawar();
+}
+
+function setScen(name) {
+  scen = name; S = { bridge: true, ...SCEN[name]() }; cpuNow = S.cpu; openPre = false; reaction = null;
+  document.querySelectorAll('#scen .chip').forEach(b => b.setAttribute('aria-pressed', b.textContent === name));
+  renderAsk(); tick(); paintTawar();
+}
+
+$('scen').innerHTML = Object.keys(SCEN).map(n => `<button class="chip" aria-pressed="false">${n}</button>`).join('');
+$('scen').onclick = e => { if (e.target.matches('.chip')) setScen(e.target.textContent); };
+$('cover').onclick = e => { const on = $('stage').classList.toggle('cover'); e.target.setAttribute('aria-pressed', on); };
+$('finish').onclick = () => {
+  const i = S.sessions.findIndex(s => s.st === 'kerja');
+  if (i >= 0) S = { ...S, sessions: S.sessions.map((s, j) => j === i ? { ...s, st: 'selesai', act: 'Selesai, semua tes lulus' } : s) };
+  renderSessions(); react('senang', 1300);
+};
+
+const look = $('tawar').querySelector('.look');
+let clicks = [];
+$('tawar').onclick = () => {
+  const now = Date.now(); clicks = [...clicks.filter(t => now - t < 1000), now];
+  clicks.length >= 3 ? (clicks = [], react('pusing', 3000)) : react('kesal', 1100);
+};
+$('panel').addEventListener('mouseenter', () => { clearTimeout(leaveTimer); hover = true; layout(); if (!reaction) react('lambai', 1500); });
+$('panel').addEventListener('mouseleave', () => { leaveTimer = setTimeout(() => { hover = false; layout(); }, 1500); });
+$('size').onclick = e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  minimal = b.dataset.size !== 'full';
+  $('stage').classList.toggle('notchmode', b.dataset.size === 'notch');
+  $('size').querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === b));
+  hover = false; layout();
+};
+$('panel').addEventListener('mousemove', e => {
+  const b = $('tawar').getBoundingClientRect(), dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height / 2), k = Math.hypot(dx, dy) || 1;
+  look.setAttribute('transform', `translate(${(dx / k * 2.2).toFixed(2)} ${(dy / k * 2.2).toFixed(2)})`);
+});
+$('panel').addEventListener('mouseleave', () => look.removeAttribute('transform'));
+
+// gallery: one clone of Tawar per expression, looping
+const WHEN = { santai: 'Tidak ada yang perlu diperhatikan', izin: 'AI minta izin', panik: 'CPU ≥ 85%', lapar: 'Baterai < 20%, tidak di-charge', fokus: 'Ada sesi AI bekerja', joget: 'Musik diputar', ngantuk: 'Jam 23.00–05.00', sibuk: 'CPU 50–84%', kesal: 'Diklik sekali', pusing: 'Diklik 3 kali cepat', lambai: 'Kursor masuk ke panel', angguk: 'Izin diizinkan', geleng: 'Izin ditolak', senang: 'Sesi AI selesai' };
+Object.keys(MOODS).forEach(m => {
+  const fig = document.createElement('figure'), svg = $('tawar').cloneNode(true);
+  svg.removeAttribute('id'); applyMood(svg, m);
+  fig.append(svg); fig.insertAdjacentHTML('beforeend', `<figcaption><b>${MOODS[m].name}</b><span>${WHEN[m]}</span></figcaption>`);
+  $('gal').append(fig);
+});
+
+const blink = () => { const eg = document.querySelectorAll('.eg'); eg.forEach(e => e.classList.add('blink')); setTimeout(() => eg.forEach(e => e.classList.remove('blink')), 140); setTimeout(blink, 3000 + Math.random() * 4000); };
+setTimeout(blink, 2500);
+
+setScen('Normal');
+setInterval(tick, 1000);
+}
+</script>
+</body>
+</html>

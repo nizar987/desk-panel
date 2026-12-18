@@ -1,0 +1,266 @@
+// Desk panel floating window: shows the Übersicht desk panel widget above all other windows.
+// It loads Übersicht's own local page in a transparent, non-activating panel at the top center of the main screen,
+// hides every other widget, and lets clicks pass through everywhere except on the desk panel itself.
+// It also finds where the Mac is for the prayer times (Locator, below) and tells the bridge.
+// Build: install.sh compiles it into DeskPanelFloat.app, because macOS asks for Location Services per app bundle.
+import AppKit
+import CoreLocation
+import WebKit
+
+let pageURL = URL(string: "http://127.0.0.1:41416/")!
+let widgetID = "desk-panel-widget-index-jsx"
+let columnWidth: CGFloat = 400 // window width around the 340 px panel
+let columnHeightRatio: CGFloat = 0.6 // the panel is at most 40% of the screen, plus its offset from the top
+let offsetKey = "panelOffset" // how far the user dragged the panel from its default spot, [dx, dy]
+
+final class FloatPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+@MainActor
+final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
+    private var panel: FloatPanel!
+    private var web: WKWebView!
+    private var overPanel = false
+    private var notch = false // the widget's NOTCH variant: the panel hangs from the very top, over the menu bar
+    private let locator = Locator()
+
+    // Where the page's top edge sits: below the menu bar like Übersicht, or at the screen's top edge for the notch.
+    private var pageTop: CGFloat { notch ? screen.frame.maxY : screen.visibleFrame.maxY }
+
+    // The screen with the menu bar, where Übersicht draws the widget.
+    private var screen: NSScreen { NSScreen.screens.first ?? NSScreen.main! }
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        let config = WKWebViewConfiguration()
+        config.applicationNameForUserAgent = "DeskPanelFloat" // the widget checks this to know it is the floating copy
+        let css = "#uebersicht > .widget:not(#\(widgetID)) { display: none !important; } html, body { background: transparent !important; }"
+        let script = "const s = document.createElement('style'); s.textContent = \(jsString(css)); document.documentElement.appendChild(s);"
+        config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+
+        web = WKWebView(frame: .zero, configuration: config)
+        web.setValue(false, forKey: "drawsBackground")
+        web.navigationDelegate = self
+
+        panel = FloatPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.hidesOnDeactivate = false
+        panel.ignoresMouseEvents = true
+        panel.contentView = NSView()
+        panel.contentView?.addSubview(web)
+        layout()
+        panel.orderFrontRegardless()
+        web.load(URLRequest(url: pageURL))
+
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.layout() }
+        }
+        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.trackMouse() }
+        }
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkNotch() }
+        }
+        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            nonisolated(unsafe) let down = event // local monitors run on the main thread
+            nonisolated(unsafe) var result: NSEvent? = down
+            MainActor.assumeIsolated { result = self?.dragOrClick(down) ?? down }
+            return result
+        }
+        locator.start()
+    }
+
+    // Press and move more than a few points to drag the panel somewhere else; a press without moving stays a click,
+    // and a double-click puts the panel back in the middle.
+    // The press is held back until we know which it is, then handed to the page if it was a click.
+    private func dragOrClick(_ down: NSEvent) -> NSEvent? {
+        guard down.window === panel, !notch else { return down }
+        if down.clickCount == 2 { // double-click: back to the default spot at the top center
+            UserDefaults.standard.removeObject(forKey: offsetKey)
+            layout()
+            return down
+        }
+        let start = NSEvent.mouseLocation
+        let origin = panel.frame.origin
+        var dragging = false
+        while let e = NSApp.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: .distantFuture, inMode: .eventTracking, dequeue: true) {
+            let m = NSEvent.mouseLocation
+            let dx = m.x - start.x, dy = m.y - start.y
+            if !dragging && hypot(dx, dy) < 4 {
+                if e.type == .leftMouseUp { panel.sendEvent(down); return e } // a click: the page gets down, then up
+                continue
+            }
+            dragging = true
+            panel.setFrameOrigin(NSPoint(x: origin.x + dx, y: origin.y + dy))
+            if e.type == .leftMouseUp { break }
+        }
+        let d = defaultFrame
+        UserDefaults.standard.set([panel.frame.minX - d.minX, panel.frame.minY - d.minY], forKey: offsetKey)
+        return nil
+    }
+
+    // A narrow column at the top center. The web view inside is as big as the screen below the menu bar and is
+    // shifted left, so the widget sits exactly where Übersicht puts it on the desktop.
+    // The panel moves by the offset the user dragged it, kept between launches; the notch variant always hangs centered.
+    private func layout() {
+        let full = screen.frame
+        let pageHeight = pageTop - full.minY
+        var frame = defaultFrame
+        if !notch, let o = UserDefaults.standard.array(forKey: offsetKey) as? [CGFloat], o.count == 2 {
+            frame.origin.x += o[0]
+            frame.origin.y += o[1]
+        }
+        panel.setFrame(frame, display: true)
+        web.frame = NSRect(x: -(full.width - frame.width) / 2, y: frame.height - pageHeight, width: full.width, height: pageHeight)
+    }
+
+    private var defaultFrame: NSRect {
+        let full = screen.frame
+        let h = ((pageTop - full.minY) * columnHeightRatio).rounded()
+        let w = min(columnWidth, full.width)
+        return NSRect(x: full.midX - w / 2, y: pageTop - h, width: w, height: h)
+    }
+
+    // Clicks reach the panel only while the pointer is over it; everywhere else they fall through to the app below.
+    private func trackMouse() {
+        let m = NSEvent.mouseLocation
+        guard panel.frame.contains(m) else { return setOver(false) }
+        // The pointer in page coordinates: relative to the web view, which moves with the panel.
+        let x = m.x - panel.frame.minX - web.frame.minX
+        let y = web.frame.maxY - (m.y - panel.frame.minY)
+        // Hit-test the panel and, while over it, feed it the pointer position: a window that is not key gets no
+        // mouse-move events from WebKit, and the widget needs them for hover (minimal mode) and Tawar's eyes.
+        let js = """
+        (() => {
+          const p = document.querySelector('#\(widgetID) .panel');
+          const e = document.elementFromPoint(\(x), \(y));
+          const hit = !!(p && e && p.contains(e));
+          if (hit) p.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: \(x), clientY: \(y) }));
+          return hit;
+        })()
+        """
+        web.evaluateJavaScript(js) { [weak self] result, _ in
+            MainActor.assumeIsolated { self?.setOver((result as? Bool) ?? false) }
+        }
+    }
+
+    // Follows the widget's NOTCH setting, so it is set in one place (index.jsx).
+    private func checkNotch() {
+        web.evaluateJavaScript("!!document.querySelector('#\(widgetID) .panel.notch')") { [weak self] result, _ in
+            MainActor.assumeIsolated {
+                guard let self, let on = result as? Bool, on != self.notch else { return }
+                self.notch = on
+                self.panel.level = on ? .statusBar : .floating // above the menu bar only when it must cover it
+                self.layout()
+            }
+        }
+    }
+
+    private func setOver(_ over: Bool) {
+        guard over != overPanel else { return }
+        overPanel = over
+        panel.ignoresMouseEvents = !over
+        // Tell the widget the pointer entered or left; React turns these into onMouseEnter / onMouseLeave.
+        // No relatedTarget: Übersicht's React 16 ignores any mouseover that has one.
+        let type = over ? "mouseover" : "mouseout"
+        web.evaluateJavaScript("document.querySelector('#\(widgetID) .panel')?.dispatchEvent(new MouseEvent('\(type)', { bubbles: true }))")
+    }
+
+    // Übersicht not started yet, or restarted: try again.
+    private func retry() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            MainActor.assumeIsolated { _ = self?.web.load(URLRequest(url: pageURL)) }
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { retry() }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { retry() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { retry() }
+}
+
+// Where the Mac is, to about 1 km, for the prayer times. Asked at start, every 30 minutes and after the Mac wakes,
+// so a laptop carried between home and office follows along. Only the bridge on 127.0.0.1 gets the place; Apple's
+// geocoder turns it into a city name.
+@MainActor
+final class Locator: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private let geocoder = CLGeocoder()
+    private let bridge = URL(string: "http://127.0.0.1:\(ProcessInfo.processInfo.environment["DESK_PANEL_PORT"] ?? "47821")/location")!
+
+    func start() {
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+        refresh()
+        Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            // Wi-Fi, which Location Services needs, takes a moment to come back after sleep.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { MainActor.assumeIsolated { self?.refresh() } }
+        }
+    }
+
+    private func refresh() {
+        switch manager.authorizationStatus {
+        case .notDetermined: manager.requestWhenInUseAuthorization() // the answer arrives in the delegate below
+        case .denied, .restricted: send(["status": "denied"])
+        default: manager.requestLocation()
+        }
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        MainActor.assumeIsolated { if manager.authorizationStatus != .notDetermined { refresh() } }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        MainActor.assumeIsolated {
+            guard let place = locations.last else { return }
+            let c = place.coordinate
+            geocoder.reverseGeocodeLocation(place) { [weak self] marks, _ in
+                MainActor.assumeIsolated {
+                    let m = marks?.first
+                    let city = m?.locality ?? m?.subAdministrativeArea ?? m?.administrativeArea ?? ""
+                    self?.send(["status": "ok", "lat": c.latitude, "lon": c.longitude, "city": city])
+                }
+            }
+        }
+    }
+
+    // No Wi-Fi, or no fix yet: the bridge keeps the last place.
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        MainActor.assumeIsolated { send(["status": "unavailable"]) }
+    }
+
+    private func send(_ body: [String: Any]) {
+        let tokenFile = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".desk-panel/token")
+        guard let token = try? String(contentsOf: tokenFile, encoding: .utf8),
+              let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+        var req = URLRequest(url: bridge, timeoutInterval: 5)
+        req.httpMethod = "POST"
+        req.setValue(token.trimmingCharacters(in: .whitespacesAndNewlines), forHTTPHeaderField: "X-Desk-Token")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = data
+        URLSession.shared.dataTask(with: req) { _, _, error in
+            if let error { NSLog("desk panel: location not sent: \(error.localizedDescription)") }
+        }.resume()
+    }
+}
+
+private func jsString(_ s: String) -> String {
+    let data = try? JSONSerialization.data(withJSONObject: [s])
+    let array = data.flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
+    return "\(array)[0]"
+}
+
+// Top-level code runs on the main thread; saying so lets it compile in Swift 5 mode too (the installer's default).
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let floater = Floater()
+    app.delegate = floater
+    app.setActivationPolicy(.accessory) // no Dock icon
+    app.run()
+}

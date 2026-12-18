@@ -1,0 +1,5 @@
+.DS_Store
+.claude/
+floater/desk-panel-float
+node_modules/
+*.mp3

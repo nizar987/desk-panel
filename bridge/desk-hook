@@ -1,0 +1,38 @@
+#!/bin/bash
+# desk-hook <EventName> [claude|codex|gemini]: called by agent hooks, forwards the hook JSON on stdin to the desk panel bridge.
+# It never gets in the agent's way: on any failure it exits 0 with no output, so the agent shows its own prompt.
+DIR="${DESK_PANEL_DIR:-$HOME/.desk-panel}"
+TOKEN=$(cat "$DIR/token" 2>/dev/null) || exit 0
+q="agent=${2:-claude}"
+PORT="${DESK_PANEL_PORT:-47821}"
+if [ "$1" = StatusLine ]; then
+  # Claude Code's status line: its JSON carries rate_limits (usage of the 5-hour and weekly limits). Prints nothing.
+  curl -sf --noproxy '*' --connect-timeout 1 -m 1 -H "X-Desk-Token: $TOKEN" -H 'Content-Type: application/json' \
+    --data-binary @- "http://127.0.0.1:$PORT/quota" >/dev/null 2>&1
+  exit 0
+fi
+# The account the session runs on (the desktop app sets it), so the panel knows whose usage limits matter.
+[[ "${CLAUDE_CODE_ACCOUNT_UUID:-}" =~ ^[0-9a-fA-F-]{36}$ ]] && q+="&acct=$CLAUDE_CODE_ACCOUNT_UUID"
+case "$1" in
+  SessionStart | UserPromptSubmit | BeforeAgent)
+    # Which terminal tab runs the agent, so a click on its panel row can bring that tab to the front.
+    pid=$$
+    for _ in 1 2 3 4 5 6; do
+      t=$(ps -o tty= -p "$pid" 2>/dev/null | tr -d ' ')
+      [[ "$t" =~ ^ttys[0-9]+$ ]] && { q+="&tty=$t"; break; }
+      pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+      [ "${pid:-1}" -gt 1 ] || break
+    done
+    app=${__CFBundleIdentifier:-}
+    [ -n "$app" ] || case "$TERM_PROGRAM" in Apple_Terminal) app=com.apple.Terminal ;; iTerm.app) app=com.googlecode.iterm2 ;; esac
+    [[ "$app" =~ ^[A-Za-z0-9.-]+$ ]] && q+="&app=$app"
+    ;;
+esac
+args=(-sf --noproxy '*' --connect-timeout 1 -H "X-Desk-Token: $TOKEN" -H 'Content-Type: application/json'
+  --data-binary @- "http://127.0.0.1:$PORT/hook?$q")
+if [ "$1" = PermissionRequest ]; then
+  curl "${args[@]}" 2>/dev/null # waits for the panel with no time limit; prints the decision JSON, or nothing
+else
+  curl -m 2 "${args[@]}" >/dev/null 2>&1
+fi
+exit 0
