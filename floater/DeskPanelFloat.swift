@@ -12,6 +12,8 @@ let widgetID = "desk-panel-widget-index-jsx"
 let columnWidth: CGFloat = 400 // window width around the 340 px panel
 let columnHeightRatio: CGFloat = 0.6 // the panel is at most 40% of the screen, plus its offset from the top
 let offsetKey = "panelOffset" // how far the user dragged the panel from its default spot, [dx, dy]
+let upKey = "panelUp" // true when the panel was dropped in the lower half of the screen, so it opens upward
+let edge: CGFloat = 8 // gap between the panel and the window edge it hangs from, same as TOP in index.jsx
 
 final class FloatPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -34,7 +36,7 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     func applicationDidFinishLaunching(_ note: Notification) {
         let config = WKWebViewConfiguration()
         config.applicationNameForUserAgent = "DeskPanelFloat" // the widget checks this to know it is the floating copy
-        let css = "#uebersicht > .widget:not(#\(widgetID)) { display: none !important; } html, body { background: transparent !important; }"
+        let css = "#uebersicht > .widget:not(#\(widgetID)) { display: none !important; } html, body { background: transparent !important; } html.dp-up #\(widgetID) { top: auto !important; bottom: \(edge)px !important; }"
         let script = "const s = document.createElement('style'); s.textContent = \(jsString(css)); document.documentElement.appendChild(s);"
         config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 
@@ -81,6 +83,7 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         guard down.window === panel, !notch else { return down }
         if down.clickCount == 2 { // double-click: back to the default spot at the top center
             UserDefaults.standard.removeObject(forKey: offsetKey)
+            UserDefaults.standard.removeObject(forKey: upKey)
             layout()
             return down
         }
@@ -98,10 +101,34 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             panel.setFrameOrigin(NSPoint(x: origin.x + dx, y: origin.y + dy))
             if e.type == .leftMouseUp { break }
         }
-        let d = defaultFrame
-        UserDefaults.standard.set([panel.frame.minX - d.minX, panel.frame.minY - d.minY], forKey: offsetKey)
+        settle()
         return nil
     }
+
+    // After a drag: dropped in the lower half of the screen the panel opens upward, in the upper half downward.
+    // The edge it opens from stays where the user dropped it, so the panel does not jump.
+    private func settle() {
+        let js = "(() => { const r = document.querySelector('#\(widgetID) .panel')?.getBoundingClientRect(); return r ? [r.top, r.bottom] : null })()"
+        web.evaluateJavaScript(js) { [weak self] result, _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                var f = self.panel.frame
+                if let r = result as? [Double], r.count == 2 {
+                    let pageTopY = f.minY + self.web.frame.maxY // page y 0 on screen
+                    let top = pageTopY - CGFloat(r[0]), bottom = pageTopY - CGFloat(r[1])
+                    let up = (top + bottom) / 2 < self.screen.visibleFrame.midY
+                    UserDefaults.standard.set(up, forKey: upKey)
+                    f.origin.y = up ? bottom - edge : top + edge - f.height
+                }
+                let d = self.defaultFrame
+                UserDefaults.standard.set([f.minX - d.minX, f.minY - d.minY], forKey: offsetKey)
+                self.layout()
+            }
+        }
+    }
+
+    // Opening upward: the page's bottom is pinned to the window's bottom and the widget to the page's bottom.
+    private var up: Bool { !notch && UserDefaults.standard.bool(forKey: upKey) }
 
     // A narrow column at the top center. The web view inside is as big as the screen below the menu bar and is
     // shifted left, so the widget sits exactly where Übersicht puts it on the desktop.
@@ -115,7 +142,8 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             frame.origin.y += o[1]
         }
         panel.setFrame(frame, display: true)
-        web.frame = NSRect(x: -(full.width - frame.width) / 2, y: frame.height - pageHeight, width: full.width, height: pageHeight)
+        web.frame = NSRect(x: -(full.width - frame.width) / 2, y: up ? 0 : frame.height - pageHeight, width: full.width, height: pageHeight)
+        web.evaluateJavaScript("document.documentElement.classList.toggle('dp-up', \(up))")
     }
 
     private var defaultFrame: NSRect {
@@ -177,6 +205,7 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         }
     }
 
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { layout() } // a fresh page needs dp-up again
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { retry() }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { retry() }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { retry() }

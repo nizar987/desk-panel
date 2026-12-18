@@ -35,7 +35,7 @@ Ubah konstanta di bagian atas `widget/desk-panel.widget/index.jsx` (atau salinan
 |---|---|
 | `MODE` | `'minimal'` (default): pil kecil yang membesar jadi panel penuh saat kursor di atasnya. `'penuh'`: selalu panel penuh |
 | `NOTCH` | `true` untuk panel hitam yang menggantung dari notch, di atas menu bar. Jendela melayang mengikutinya otomatis. Atur `MENUBAR` ke tinggi menu bar layarmu |
-| `FLOAT` | `true` (default): panel digambar oleh jendela melayang dan selalu di atas jendela lain, bisa digeser (tekan lalu geser, posisinya diingat) dan dikembalikan ke tengah dengan double-klik. `false`: panel di desktop, tertutup jendela |
+| `FLOAT` | `true` (default): panel digambar oleh jendela melayang dan selalu di atas jendela lain, bisa digeser (tekan lalu geser, posisinya diingat) dan dikembalikan ke tengah dengan double-klik. Kalau ditaruh di separuh bawah layar, panel otomatis membuka ke atas. `false`: panel di desktop, tertutup jendela |
 | `TOP` | Jarak dari bawah menu bar dalam px |
 
 ### Bahasa, jadwal salat, dan adzan
