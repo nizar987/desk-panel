@@ -20,11 +20,12 @@ export const refreshFrequency = 1000;
 export const className = `top:${NOTCH ? 0 : TOP}px;left:50%;transform:translateX(-50%);`;
 
 export const initialState = {
-  data: null, error: false, hover: false, leftAt: 0, look: [0, 0], open: false, pokes: [],
+  data: null, error: false, hover: false, leftAt: 0, min: false, look: [0, 0], open: false, pokes: [],
   mood: { shown: 'santai', cand: 'santai', since: 0 }, reaction: null, net: null, rates: null, lastDoneAt: 0,
   tab: 'main', hist: { cpu: [], mem: [], rx: [], tx: [] }, // activity tab charts
   picks: { id: null, sel: [] }, // options picked for the question on screen
   lang: 'id', langAt: 0, // langAt: when the user picked a language here; the bridge may not have it for a moment
+  pill: L.PILL_DEFAULT, pillAt: 0, // what the minimal pill shows; pillAt works like langAt
 };
 
 const react = (mood, ms) => ({ mood, at: Date.now(), until: Date.now() + ms });
@@ -43,6 +44,7 @@ function onData(ev, prev, now) {
   const doneAt = bridge ? bridge.lastDoneAt : prev.lastDoneAt;
   const reaction = prev.lastDoneAt && doneAt > prev.lastDoneAt ? react('senang', 1500) : prev.reaction;
   const lang = bridge && bridge.lang && now - prev.langAt > 3000 ? bridge.lang : prev.lang;
+  const pill = bridge && Array.isArray(bridge.pill) && now - prev.pillAt > 3000 ? bridge.pill : prev.pill;
   const h = prev.hist;
   const hist = {
     cpu: L.pushHist(h.cpu, data.cpu || 0),
@@ -50,7 +52,10 @@ function onData(ev, prev, now) {
     rx: L.pushHist(h.rx, rates ? rates[0] : 0),
     tx: L.pushHist(h.tx, rates ? rates[1] : 0),
   };
-  return { ...prev, data, error: false, net: sample, rates, hist, mood: L.nextMood(prev.mood, cand, now), lastDoneAt: doneAt, reaction, lang };
+  // A new permission request opens a panel the user shrank by hand, so its buttons are in reach.
+  const firstId = p => (p && p.bridge && p.bridge.pending[0] ? p.bridge.pending[0].id : null);
+  const min = prev.min && (firstId(data) === null || firstId(data) === firstId(prev.data));
+  return { ...prev, data, error: false, min, net: sample, rates, hist, mood: L.nextMood(prev.mood, cand, now), lastDoneAt: doneAt, reaction, lang, pill };
 }
 
 export function updateState(ev, prev) {
@@ -60,9 +65,12 @@ export function updateState(ev, prev) {
     case 'UB/COMMAND_RAN':
       return onData(ev, prev, now);
     case 'HOVER':
-      return prev.hover ? prev : { ...prev, hover: true, reaction: reacting ? prev.reaction : react('lambai', 1200) };
+      return prev.hover ? prev : { ...prev, hover: true, min: false, reaction: reacting ? prev.reaction : react('lambai', 1200) };
     case 'LEAVE':
-      return { ...prev, hover: false, leftAt: now, look: [0, 0] };
+      // The floater repeats mouseout every second as a safety net, so only the first one starts the countdown.
+      return prev.hover ? { ...prev, hover: false, leftAt: now, look: [0, 0] } : prev;
+    case 'MINIMIZE': // the corner button, or a click outside the panel (floater)
+      return { ...prev, hover: false, leftAt: 0, min: true, look: [0, 0] };
     case 'LOOK':
       return { ...prev, look: ev.look };
     case 'POKE': {
@@ -77,6 +85,8 @@ export function updateState(ev, prev) {
     }
     case 'LANG':
       return { ...prev, lang: ev.lang, langAt: now };
+    case 'PILL':
+      return { ...prev, pill: ev.pill, pillAt: now };
     case 'TAB':
       return { ...prev, tab: ev.tab };
     case 'TOGGLE_OPEN':
@@ -230,6 +240,13 @@ function Bar({ label, pct, value }) {
   );
 }
 
+const ICONS = {
+  prev: 'M2 1.5h1.6v9H2zM10.5 1.5v9L4.4 6z',
+  play: 'M3 1.5v9L10.5 6z',
+  pause: 'M2.5 1.5h2.6v9H2.5zM6.9 1.5h2.6v9H6.9z',
+  next: 'M8.4 1.5H10v9H8.4zM1.5 1.5v9L7.6 6z',
+};
+
 function Stats({ data, rates, t }) {
   const { cpu, mem, disk, batt, music } = data;
   const used = disk.total - disk.free;
@@ -246,29 +263,58 @@ function Stats({ data, rates, t }) {
           <span className={batt.pct < 20 && !batt.charging ? 'warn' : ''}>{batt.pct}% · {batt.charging ? t('charging') : t('onBattery')}</span>
         </div>
       )}
-      {music && <div className="np">♪ <div><b>{music.title}</b> · {music.artist} <span className="mute">({music.app})</span></div></div>}
+      {!music && data.mediaHint === 'dia' && (
+        <div className="np">♪ <div className="mute">{t('diaHint')}</div>
+          <button className="fix" onClick={() => run('open "$HOME/Applications/Dia Panel.app"').catch(() => {})}>{t('diaReopen')}</button>
+        </div>
+      )}
+      {music && (
+        <div className="np">♪ <div><b>{music.title}</b>{music.artist && ` · ${music.artist}`} <span className="mute">({music.app})</span></div>
+          <span className="ctl">
+            {[['prev', ICONS.prev], [music.playing ? 'pause' : 'play', music.playing ? ICONS.pause : ICONS.play], ['next', ICONS.next]].map(([act, d]) => (
+              <button key={act} aria-label={t(act)} title={t(act)}
+                onClick={() => run(`desk-panel.widget/media.sh '${music.ctl}' ${act === 'play' || act === 'pause' ? 'playpause' : act}`).catch(() => {})}>
+                <svg viewBox="0 0 12 12" aria-hidden="true"><path d={d} /></svg>
+              </button>
+            ))}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
 
-function Summary({ data, now, lang, t }) {
+// The pill's items, each drawn only when the user picked it (Settings) and its data is there.
+// Top line: agents and the day; the line below: the Mac's numbers. Either line may be empty.
+function Summary({ data, rates, pill, now, lang, t }) {
   if (!data) return null;
+  const on = key => pill.includes(key);
   const [text, color] = L.summary(data.bridge, t);
+  const { cpu, mem, disk, batt, music } = data;
   const next = data.bridge && data.bridge.prayer ? data.bridge.prayer.next : null;
-  const soon = next && next.at - now <= PRAYER_SOON_MS;
   const top = L.topQuota(data.bridge);
-  const quota = top && L.quotaClass(top.pct);
-  const line = (
-    <div className="sum">
-      <span><i className="dot" style={{ background: color }} />{text}</span>
-      {data.cpu !== null && <span className="mute">CPU {data.cpu}%</span>}
-      {data.batt && data.batt.pct < 20 && !data.batt.charging && <span className="warn">{data.batt.pct}%</span>}
-      {soon && <span className="warn">{t(next.name)} {L.clock(L.minuteOfDay(next.at), lang)}</span>}
-      {data.music && <span className="mute song">♪ {data.music.title}</span>}
+  const pct = (a, b) => Math.round((a / b) * 100);
+  const lines = [
+    [
+      on('status') && <span key="status"><i className="dot" style={{ background: color }} />{text}</span>,
+      on('quota') && top && <span key="quota" className={`q ${L.quotaClass(top.pct) || 'mute'}`}>{t('quotaPill', top.agent, Math.round(top.pct))}</span>,
+      on('prayer') && next && <span key="prayer" className={next.at - now <= PRAYER_SOON_MS ? 'warn' : 'mute'}>{t(next.name)} {L.clock(L.minuteOfDay(next.at), lang)}</span>,
+      on('music') && music && music.playing && <span key="music" className="mute song">♪ {music.title}</span>,
+    ],
+    [
+      on('cpu') && cpu !== null && <span key="cpu">CPU {cpu}%</span>,
+      on('ram') && mem.used !== null && <span key="ram">RAM {pct(mem.used, mem.total)}%</span>,
+      on('disk') && disk.total !== null && <span key="disk">Disk {pct(disk.total - disk.free, disk.total)}%</span>,
+      on('net') && rates && <span key="net">↓ {L.rate(rates[0], t)} ↑ {L.rate(rates[1], t)}</span>,
+      on('batt') && batt && <span key="batt" className={batt.pct < 20 && !batt.charging ? 'warn' : ''}>{batt.charging ? '⚡' : ''}{batt.pct}%</span>,
+    ],
+  ].map(items => items.filter(Boolean));
+  return (
+    <div className="sums">
+      {lines[0].length > 0 && <div className="sum">{lines[0]}</div>}
+      {lines[1].length > 0 && <div className="sum mac">{lines[1]}</div>}
     </div>
   );
-  // The limit goes on its own line, so the pill grows down instead of past the window edge.
-  return quota ? <div className="sums">{line}<div className={`sum q ${quota}`}>{t('quotaPill', top.agent, Math.round(top.pct))}</div></div> : line;
 }
 
 function Tabs({ tab, dispatch, t }) {
@@ -293,7 +339,8 @@ export function render(state, dispatch) {
   const { lang } = state;
   const t = tr(lang);
   // Stays full while a permission waits or an adzan plays, so their buttons are always in reach.
-  const full = MODE !== 'minimal' || state.hover || now - state.leftAt < COLLAPSE_MS || pending.length > 0 || Boolean(prayer && prayer.playing);
+  // Shrinking by hand wins until the pointer comes back or a new permission request arrives.
+  const full = MODE !== 'minimal' || (!state.min && (state.hover || now - state.leftAt < COLLAPSE_MS || pending.length > 0 || Boolean(prayer && prayer.playing)));
   const tab = prayer && prayer.playing ? 'main' : state.tab; // the adzan stop button lives on the main tab
   const reaction = state.reaction && state.reaction.until > now ? state.reaction : null;
   const mood = state.error ? 'pusing' : reaction ? reaction.mood : state.mood.shown;
@@ -311,6 +358,11 @@ export function render(state, dispatch) {
       <style>{CSS}</style>
       <section className={`panel${full ? '' : ' min'}${NOTCH ? ' notch' : ''}`} aria-label="Desk panel"
         onMouseEnter={() => dispatch({ type: 'HOVER' })} onMouseLeave={() => dispatch({ type: 'LEAVE' })} onMouseMove={onMove}>
+        {full && MODE === 'minimal' && (
+          <button className="shrink" onClick={() => dispatch({ type: 'MINIMIZE' })} title={t('minimize')} aria-label={t('minimize')}>
+            <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 6h7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+          </button>
+        )}
         <div className="head">
           <Tawar key={reaction ? reaction.at : 'base'} mood={mood} look={state.look} onClick={() => dispatch({ type: 'POKE' })} />
           <div>
@@ -320,7 +372,7 @@ export function render(state, dispatch) {
               <i className="dot" style={{ background: L.captionColor(mood) }} />
               {state.error ? t('unreadable') : data ? L.caption(mood, { bridge, batt: data.batt }, t) : t('loading')}
             </div>
-            {!full && <Summary data={data} now={now} lang={lang} t={t} />}
+            {!full && <Summary data={data} rates={state.rates} pill={state.pill} now={now} lang={lang} t={t} />}
           </div>
         </div>
         {full && pending[0] && (Array.isArray(pending[0].questions)
@@ -332,7 +384,7 @@ export function render(state, dispatch) {
         {full && tab === 'main' && bridge && <Quota quota={bridge.quota} now={now} lang={lang} t={t} />}
         {full && tab === 'main' && <Prayers prayer={prayer} now={now} lang={lang} t={t} />}
         {full && tab === 'main' && data && <Stats data={data} rates={state.rates} t={t} />}
-        {full && tab === 'main' && data && <Settings lang={lang} prayer={prayer} t={t} dispatch={dispatch} />}
+        {full && tab === 'main' && data && <Settings lang={lang} prayer={prayer} pill={state.pill} t={t} dispatch={dispatch} />}
       </section>
     </div>
   );
@@ -347,6 +399,11 @@ const CSS = `
 .panel{width:340px;max-height:40vh;overflow:auto;background:rgba(26,22,20,.82);-webkit-backdrop-filter:blur(26px) saturate(1.4);backdrop-filter:blur(26px) saturate(1.4);
   border:1px solid var(--line);border-radius:20px;padding:14px;box-shadow:0 20px 60px rgba(0,0,0,.4);transition:border-radius .25s ease,padding .25s ease}
 .panel::-webkit-scrollbar{display:none}
+.panel{position:relative}
+.shrink{position:absolute;top:10px;right:10px;z-index:2;width:24px;height:24px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;
+  background:rgba(255,255,255,.06);color:var(--mute);cursor:pointer}
+.shrink:hover{background:rgba(255,255,255,.12);color:var(--ink)}
+.shrink:focus-visible{outline:2px solid var(--work);outline-offset:1px}
 .panel:not(.min){animation:grow .22s ease-out}
 @keyframes grow{from{opacity:.6;transform:scale(.96)}}
 .head{display:grid;grid-template-columns:76px 1fr;gap:10px;align-items:center}
@@ -354,12 +411,12 @@ const CSS = `
 .date{color:var(--mute);margin-top:3px}
 .cap{margin-top:6px;display:flex;gap:6px;align-items:center;font-weight:550}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--you);flex:none;display:inline-block}
-.sum{display:flex;align-items:center;gap:12px;white-space:nowrap;font-weight:550}
+.sum{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;white-space:nowrap;font-weight:550}
 .sum span{display:inline-flex;align-items:center;gap:5px}
 .sum .mute{font-weight:500;font-variant-numeric:tabular-nums}
 .sum .song{max-width:140px;overflow:hidden;text-overflow:ellipsis;display:inline-block}
-.panel.min{width:max-content;padding:4px 16px 4px 6px;border-radius:999px;overflow:visible}
-.panel.min .head{grid-template-columns:40px auto;gap:6px}
+.panel.min{width:max-content;max-width:340px;padding:4px 16px 4px 6px;border-radius:999px;overflow:visible}
+.panel.min .head{grid-template-columns:40px minmax(0,1fr);gap:6px}
 .panel.min .head>div{display:flex;align-items:center;gap:12px}
 .panel.min .tawar{width:40px;height:40px}
 .panel.min .time{font-size:17px}
@@ -404,7 +461,7 @@ const CSS = `
 .qh{display:flex;align-items:center;gap:8px;margin-bottom:2px}
 .qa.off .stat{opacity:.5}
 .sums{display:flex;flex-direction:column;gap:1px}
-.sum.q{font-size:12px}
+.sum.mac{font-size:12px;color:var(--mute);font-weight:500;font-variant-numeric:tabular-nums}
 .stat.q{grid-template-columns:54px minmax(0,1fr) auto}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .btn{height:36px;border-radius:10px;font:600 14px/1 -apple-system,sans-serif;cursor:pointer;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:var(--ink)}
@@ -440,6 +497,13 @@ button.row:focus-visible{outline:2px solid var(--work);outline-offset:-2px}
 .seg button[aria-pressed="true"]{background:var(--crumb);color:#2a1d14}
 .seg button:focus-visible{outline:2px solid var(--work);outline-offset:-2px}
 .row-end{display:inline-flex;align-items:center;gap:10px}
+.pg{display:grid;grid-template-columns:64px 1fr;gap:8px;align-items:start;padding:3px 0}
+.pg .l{color:var(--mute);font-size:12px;line-height:26px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{height:26px;padding:0 10px;border:1px solid rgba(255,255,255,.18);border-radius:13px;background:none;color:var(--mute);font:inherit;font-size:12px;cursor:pointer}
+.chips button[aria-pressed="true"]{background:var(--crumb);border-color:var(--crumb);color:#2a1d14}
+.chips button:disabled{opacity:.35;cursor:default}
+.chips button:focus-visible{outline:2px solid var(--work);outline-offset:1px}
 .stat{display:grid;grid-template-columns:54px minmax(0,1fr) 96px;gap:10px;align-items:center;padding:4px 0}
 .stat .l,.kv .l{color:var(--mute)}
 .stat .v{text-align:right;font-variant-numeric:tabular-nums}
@@ -449,6 +513,13 @@ button.row:focus-visible{outline:2px solid var(--work);outline-offset:-2px}
 .kv{display:flex;justify-content:space-between;gap:10px;padding:4px 0;font-variant-numeric:tabular-nums}
 .np{display:flex;gap:8px;align-items:center;padding:6px 0 0;color:var(--crumb)}
 .np div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.np .ctl{margin-left:auto;display:flex;flex:none;gap:2px}
+.np .fix{margin-left:auto;flex:none;padding:4px;background:none;border:0;color:var(--crumb);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.np .fix:focus-visible{outline:2px solid var(--work);outline-offset:2px;border-radius:4px}
+.np .ctl button{width:26px;height:26px;display:grid;place-items:center;padding:0;background:none;border:0;border-radius:8px;color:var(--ink);cursor:pointer}
+.np .ctl button:hover{background:rgba(255,255,255,.08)}
+.np .ctl button:focus-visible{outline:2px solid var(--work);outline-offset:-2px}
+.np .ctl svg{width:12px;height:12px;fill:currentColor}
 .tabs{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin-top:12px;padding:3px;border-radius:11px;background:rgba(255,255,255,.06)}
 .tabs button{height:28px;border:0;border-radius:8px;background:none;color:var(--mute);font:600 12px/1 -apple-system,sans-serif;cursor:pointer}
 .tabs button:hover{color:var(--ink)}

@@ -336,6 +336,19 @@ test('language setting changes the bridge texts and is saved to settings.json', 
   await call('POST', '/hook', hookEv('SessionEnd', { session_id: 'l1' }));
 });
 
+test('the minimal pill items: known ones only, each once, at most 7, saved in a fixed order', async () => {
+  assert.deepEqual((await state()).pill, ['status', 'quota', 'prayer', 'music', 'cpu', 'batt']);
+  assert.equal((await call('POST', '/settings', { pill: ['cpu', 'hack'] })).status, 400);
+  assert.equal((await call('POST', '/settings', { pill: ['cpu', 'cpu'] })).status, 400);
+  assert.equal((await call('POST', '/settings', { pill: ['status', 'cpu', 'ram', 'disk', 'net', 'batt', 'prayer', 'music'] })).status, 400);
+  assert.equal((await call('POST', '/settings', { pill: 'cpu' })).status, 400);
+  assert.equal((await call('POST', '/settings', { pill: ['music', 'ram'] })).status, 200);
+  assert.deepEqual((await state()).pill, ['music', 'ram']);
+  assert.equal((await call('POST', '/settings', { pill: [] })).status, 200);
+  assert.deepEqual((await state()).pill, []);
+  fs.rmSync(path.join(DIR, 'settings.json'));
+});
+
 test('a hand-edited settings.json is picked up, and bad fields fall back', async () => {
   fs.writeFileSync(path.join(DIR, 'settings.json'), JSON.stringify({ lang: 'id', city: 'Makassar', lat: -5.14, lon: 119.42, adzan: 'nope' }));
   await sleep(20); // a new mtime

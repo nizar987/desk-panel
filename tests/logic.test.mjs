@@ -9,7 +9,8 @@ test('mood priority follows the PRD order', () => {
   assert.equal(L.baseMood({ cpu: 95, batt: { pct: 5, charging: false } }), 'panik');
   assert.equal(L.baseMood({ cpu: 10, batt: { pct: 5, charging: false } }), 'lapar');
   assert.equal(L.baseMood({ cpu: 10, batt: { pct: 5, charging: true }, bridge: bridge([{ status: 'working' }]) }), 'fokus');
-  assert.equal(L.baseMood({ music: {}, hour: 1 }), 'joget');
+  assert.equal(L.baseMood({ music: { playing: true }, hour: 1 }), 'joget');
+  assert.equal(L.baseMood({ music: { playing: false }, hour: 1 }), 'ngantuk');
   assert.equal(L.baseMood({ hour: 23 }), 'ngantuk');
   assert.equal(L.baseMood({ cpu: 60 }), 'sibuk');
   assert.equal(L.baseMood({}), 'santai');
@@ -99,4 +100,16 @@ test('question picks: one choice replaces, many toggle; the spec feeds decide.sh
   assert.equal(L.pickSpec(sel), '0;0,2');
   assert.equal(L.picksReady(sel, [{}, {}]), true);
   assert.equal(L.picksReady([[0]], [{}, {}]), false);
+});
+
+test('pill picks: on and off in a fixed order, and no more than PILL_MAX', () => {
+  assert.deepEqual(L.togglePill(['cpu', 'quota'], 'status'), ['status', 'quota', 'cpu']);
+  assert.deepEqual(L.PILL_GROUPS.map(([g]) => g), ['agent', 'daily', 'mac']);
+  assert.deepEqual(L.togglePill(['status', 'cpu'], 'cpu'), ['status']);
+  const seven = L.PILL_ITEMS.slice(0, L.PILL_MAX);
+  assert.equal(L.togglePill(seven, L.PILL_ITEMS[8]), seven, 'an eighth item is refused');
+  assert.deepEqual(L.togglePill(seven, seven[0]), seven.slice(1), 'removing still works when full');
+  const one = ['cpu'];
+  assert.equal(L.togglePill(one, 'nope'), one, 'unknown items are ignored');
+  assert.ok(L.PILL_DEFAULT.length <= L.PILL_MAX && L.PILL_DEFAULT.every(k => L.PILL_ITEMS.includes(k)));
 });

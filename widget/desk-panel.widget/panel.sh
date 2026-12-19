@@ -42,23 +42,31 @@ if [ -n "$pct" ]; then
   batt="{\"pct\":$(num "$pct"),\"charging\":$charging}"
 fi
 
-# Now playing, refreshed every 5 s. Only asks apps that are already running, so it never launches them.
+# Now playing, refreshed every 5 s: Music, Spotify, then YouTube in a browser (media.sh). Only asks apps that are
+# already running, so it never launches them. A playing source wins over a paused one, which stays for its buttons.
 music_cache="$CACHE/music"
 if [ ! -f "$music_cache" ] || [ $(( $(date +%s) - $(stat -f %m "$music_cache") )) -ge 5 ]; then
-  m=""
-  for app in Music Spotify; do
+  m="" paused=""
+  for app in Music Spotify "Google Chrome" Arc "Brave Browser" Dia Safari; do
     pgrep -xq "$app" 2>/dev/null || continue
-    m=$(osascript -e "tell application \"$app\" to if player state is playing then return \"$app\" & tab & (name of current track) & tab & (artist of current track)" 2>/dev/null)
-    [ -n "$m" ] && break
+    case "$app" in
+      Music | Spotify) m=$(osascript -e "tell application \"$app\" to if player state is not stopped then return (player state as text) & tab & \"$app\" & tab & \"$app\" & tab & (name of current track) & tab & (artist of current track)" 2>/dev/null) ;;
+      *) m=$("$(dirname "$0")/media.sh" read "$app") ;;
+    esac
+    case "$m" in playing$'\t'*) break ;; paused$'\t'*) [ -n "$paused" ] || paused=$m ;; esac
+    m=""
   done
-  printf '%s' "$m" > "$music_cache"
+  printf '%s' "${m:-$paused}" > "$music_cache"
 fi
 music=null
-IFS=$'\t' read -r m_app m_title m_artist < "$music_cache"
-[ -n "$m_title" ] && music="{\"app\":$(str "$m_app"),\"title\":$(str "$m_title"),\"artist\":$(str "$m_artist")}"
+IFS=$'\t' read -r m_state m_app m_ctl m_title m_artist < "$music_cache"
+[ -n "$m_title" ] && music="{\"playing\":$([ "$m_state" = playing ] && echo true || echo false),\"app\":$(str "$m_app"),\"ctl\":$(str "$m_ctl"),\"title\":$(str "$m_title"),\"artist\":$(str "$m_artist")}"
+# Dia started without its JavaScript flag: the panel offers to reopen it through ~/Applications/Dia Panel.app.
+media_hint=null
+[ "$music" = null ] && grep -qs 'launch flag' "$CACHE/media-Dia.err" && media_hint='"dia"'
 
 bridge=$(curl -sf --noproxy '*' -m 0.5 -H "X-Desk-Token: $(cat "$DIR/token" 2>/dev/null)" "http://127.0.0.1:$PORT/state" 2>/dev/null)
 [ -n "$bridge" ] || bridge=null
 
-printf '{"cpu":%s,"mem":{"used":%s,"total":%s},"disk":{"total":%s,"free":%s},"net":%s,"batt":%s,"music":%s,"apps":[%s],"bridge":%s}\n' \
-  "$(num "$cpu")" "$(num "$mem_used")" "$(num "$mem_total")" "$(num "$disk_total")" "$(num "$disk_free")" "$net" "$batt" "$music" "$apps" "$bridge"
+printf '{"cpu":%s,"mem":{"used":%s,"total":%s},"disk":{"total":%s,"free":%s},"net":%s,"batt":%s,"music":%s,"mediaHint":%s,"apps":[%s],"bridge":%s}\n' \
+  "$(num "$cpu")" "$(num "$mem_used")" "$(num "$mem_total")" "$(num "$disk_total")" "$(num "$disk_free")" "$net" "$batt" "$music" "$media_hint" "$apps" "$bridge"

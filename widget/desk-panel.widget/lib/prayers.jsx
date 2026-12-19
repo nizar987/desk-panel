@@ -44,7 +44,34 @@ function Seg({ label, options, value, onPick }) {
   );
 }
 
-export function Settings({ lang, prayer, t, dispatch }) {
+// Toggle chips for what the minimal pill shows, by category; past PILL_MAX the others are greyed out.
+function PillPicker({ pill, t, dispatch }) {
+  const full = pill.length >= L.PILL_MAX;
+  const toggle = key => {
+    const next = L.togglePill(pill, key);
+    if (next === pill) return;
+    dispatch({ type: 'PILL', pill: next }); // shows at once; the bridge confirms on the next poll
+    send(`pill ${next.join(',')}`);
+  };
+  return (
+    <div className="pillpick">
+      <div className="kv"><span className="l">{t('pillShows')}</span><span className={full ? 'warn' : 'mute'}>{t('pillCount', pill.length, L.PILL_MAX)}</span></div>
+      {L.PILL_GROUPS.map(([group, items]) => (
+        <div className="pg" key={group}>
+          <span className="l" id={`pg-${group}`}>{t(`pg_${group}`)}</span>
+          <div className="chips" role="group" aria-labelledby={`pg-${group}`}>
+            {items.map(key => {
+              const picked = pill.includes(key);
+              return <button key={key} aria-pressed={picked} disabled={!picked && full} onClick={() => toggle(key)}>{t(`pi_${key}`)}</button>;
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Settings({ lang, prayer, pill, t, dispatch }) {
   const pickLang = next => {
     dispatch({ type: 'LANG', lang: next }); // shows at once; the bridge confirms on the next poll
     send(`lang ${next}`);
@@ -67,6 +94,7 @@ export function Settings({ lang, prayer, t, dispatch }) {
         </div>
       )}
       {prayer && prayer.adzan && !prayer.hasFile && <div className="empty note">{t('noAdzanFile')}</div>}
+      <PillPicker pill={pill} t={t} dispatch={dispatch} />
     </div>
   );
 }

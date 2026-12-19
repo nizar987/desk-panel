@@ -1,12 +1,20 @@
 // User settings in ~/.desk-panel/settings.json (language, place for prayer times, whether the floating window may update
-// that place from Location Services, adzan on or off), and the bridge's
+// that place from Location Services, adzan on or off, what the minimal pill shows), and the bridge's
 // own texts in both languages. The file may be edited by hand: every field is checked, and a bad field falls back.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 
 const LANGS = ['id', 'en'];
-const DEFAULTS = { lang: 'id', city: 'Jakarta', lat: -6.2088, lon: 106.8456, autoLocation: true, adzan: true };
+// What the minimal pill may show, in the order it shows them. Same list as PILL_ITEMS in the widget's logic.js.
+const PILL_ITEMS = ['status', 'quota', 'prayer', 'music', 'cpu', 'ram', 'disk', 'net', 'batt'];
+const PILL_MAX = 7;
+const PILL_DEFAULT = ['status', 'quota', 'prayer', 'music', 'cpu', 'batt'];
+const DEFAULTS = { lang: 'id', city: 'Jakarta', lat: -6.2088, lon: 106.8456, autoLocation: true, adzan: true, pill: PILL_DEFAULT };
+
+// A valid pill list: known items only, each once, at most PILL_MAX. Otherwise null.
+const pillList = v => (Array.isArray(v) && v.length <= PILL_MAX && new Set(v).size === v.length && v.every(k => PILL_ITEMS.includes(k))
+  ? PILL_ITEMS.filter(k => v.includes(k)) : null);
 
 const inRange = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 
@@ -19,6 +27,7 @@ function clean(raw) {
     lon: inRange(r.lon, -180, 180) ? r.lon : DEFAULTS.lon,
     autoLocation: typeof r.autoLocation === 'boolean' ? r.autoLocation : DEFAULTS.autoLocation,
     adzan: typeof r.adzan === 'boolean' ? r.adzan : DEFAULTS.adzan,
+    pill: pillList(r.pill) || DEFAULTS.pill,
   };
 }
 
@@ -94,4 +103,4 @@ const text = lang => (key, ...args) => {
   return typeof v === 'function' ? v(...args) : v;
 };
 
-module.exports = { DEFAULTS, LANGS, clean, inRange, store, text };
+module.exports = { DEFAULTS, LANGS, clean, inRange, pillList, store, text };

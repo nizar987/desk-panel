@@ -26,6 +26,7 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var panel: FloatPanel!
     private var web: WKWebView!
     private var overPanel = false
+    private var outTicks = 0 // trackMouse ticks since the last mouseout, for the once-a-second repeat
     private var notch = false // the widget's NOTCH variant: the panel hangs from the very top, over the menu bar
     private let locator = Locator()
 
@@ -75,7 +76,17 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             MainActor.assumeIsolated { result = self?.dragOrClick(down) ?? down }
             return result
         }
+        // A click anywhere outside the panel lands in another app (the panel lets it through), so a global
+        // monitor sees it: shrink the panel at once. Mouse monitors need no Accessibility permission.
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.minimize() }
+        }
         locator.start()
+    }
+
+    // Presses the widget's own minimize button, so the shrink goes through one path. No button: already small.
+    private func minimize() {
+        web.evaluateJavaScript("document.querySelector('#\(widgetID) .panel .shrink')?.click()")
     }
 
     // Press and move more than a few points to drag the panel somewhere else; a press without moving stays a click,
@@ -207,11 +218,23 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     }
 
     private func setOver(_ over: Bool) {
+        // Off the panel, repeat the mouseout once a second: one lost event (a race with the hit test, a page
+        // reload) would otherwise leave the panel stuck open. The widget ignores a repeat it does not need.
+        if !over && !overPanel {
+            outTicks += 1
+            if outTicks % 10 == 0 { sendHover(false) }
+            return
+        }
         guard over != overPanel else { return }
+        outTicks = 0
         overPanel = over
         panel.ignoresMouseEvents = !over
-        // Tell the widget the pointer entered or left; React turns these into onMouseEnter / onMouseLeave.
-        // No relatedTarget: Übersicht's React 16 ignores any mouseover that has one.
+        sendHover(over)
+    }
+
+    // Tell the widget the pointer entered or left; React turns these into onMouseEnter / onMouseLeave.
+    // No relatedTarget: Übersicht's React 16 ignores any mouseover that has one.
+    private func sendHover(_ over: Bool) {
         let type = over ? "mouseover" : "mouseout"
         web.evaluateJavaScript("document.querySelector('#\(widgetID) .panel')?.dispatchEvent(new MouseEvent('\(type)', { bubbles: true }))")
     }

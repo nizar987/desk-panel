@@ -75,6 +75,31 @@ else
   echo "   Übersicht belum terpasang. Pasang dari https://tracesof.net/uebersicht/ lalu jalankan ./install.sh lagi."
 fi
 
+# Dia runs JavaScript from AppleScript (YouTube in the panel) only when started with this flag, so add a launcher.
+if [ -d /Applications/Dia.app ]; then
+  DIA_APP="$HOME/Applications/Dia Panel.app"
+  mkdir -p "$HOME/Applications"
+  rm -rf "$DIA_APP"
+  osacompile -o "$DIA_APP" <<'DIA'
+set flagged to "ps -axo args= | grep -c '[D]ia.app/Contents/MacOS/Dia .*--enable-applescript-javascript' || true"
+if (do shell script flagged) is not "0" then
+  tell application "Dia" to activate
+  return
+end if
+if application "Dia" is running then
+  display dialog "Dia perlu dibuka ulang supaya desk panel bisa membaca dan mengontrol YouTube. Tutup dan buka lagi sekarang?" buttons {"Batal", "Buka ulang"} default button 2 cancel button 1 with icon note
+  tell application "Dia" to quit
+end if
+-- Dia can take many seconds to quit with lots of tabs, and open hands --args only to a fresh launch (-n).
+do shell script "for i in $(seq 1 300); do pgrep -xq Dia || break; sleep 0.2; done; pgrep -xq Dia && exit 1; open -n -a Dia --args --enable-applescript-javascript"
+delay 3
+if (do shell script flagged) is "0" then display alert "Dia terbuka tanpa flag JavaScript, jadi YouTube belum bisa dibaca desk panel. Tutup Dia sepenuhnya (Cmd+Q) lalu buka Dia Panel lagi."
+DIA
+  cp /Applications/Dia.app/Contents/Resources/AppIcon.icns "$DIA_APP/Contents/Resources/applet.icns" 2>/dev/null || true
+  touch "$DIA_APP"
+  echo "   Dia: buka lewat ~/Applications/Dia Panel.app supaya YouTube di Dia terbaca panel."
+fi
+
 echo "5/5 Memasang jendela melayang (panel selalu di atas jendela lain)"
 if xcrun --find swiftc >/dev/null 2>&1; then
   # An app bundle, not a bare binary: macOS asks for Location Services (prayer times) once per app.
