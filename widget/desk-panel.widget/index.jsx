@@ -285,7 +285,8 @@ function Stats({ data, rates, t }) {
 }
 
 // The pill's items, each drawn only when the user picked it (Settings) and its data is there.
-// Top line: agents and the day; the line below: the Mac's numbers. Either line may be empty.
+// Up to three lines: the session status beside the clock, then the limit and the day, then the Mac's numbers.
+// Empty lines are left out; the first line there is takes the place beside the clock.
 function Summary({ data, rates, pill, now, lang, t }) {
   if (!data) return null;
   const on = key => pill.includes(key);
@@ -297,6 +298,8 @@ function Summary({ data, rates, pill, now, lang, t }) {
   const lines = [
     [
       on('status') && <span key="status"><i className="dot" style={{ background: color }} />{text}</span>,
+    ],
+    [
       on('quota') && top && <span key="quota" className={`q ${L.quotaClass(top.pct) || 'mute'}`}>{t('quotaPill', top.agent, Math.round(top.pct))}</span>,
       on('prayer') && next && <span key="prayer" className={next.at - now <= PRAYER_SOON_MS ? 'warn' : 'mute'}>{t(next.name)} {L.clock(L.minuteOfDay(next.at), lang)}</span>,
       on('music') && music && music.playing && <span key="music" className="mute song">♪ {music.title}</span>,
@@ -311,8 +314,7 @@ function Summary({ data, rates, pill, now, lang, t }) {
   ].map(items => items.filter(Boolean));
   return (
     <div className="sums">
-      {lines[0].length > 0 && <div className="sum">{lines[0]}</div>}
-      {lines[1].length > 0 && <div className="sum mac">{lines[1]}</div>}
+      {lines.map((items, i) => items.length > 0 && <div key={i} className="sum">{items}</div>)}
     </div>
   );
 }
@@ -411,13 +413,18 @@ const CSS = `
 .date{color:var(--mute);margin-top:3px}
 .cap{margin-top:6px;display:flex;gap:6px;align-items:center;font-weight:550}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--you);flex:none;display:inline-block}
-.sum{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;white-space:nowrap;font-weight:550}
-.sum span{display:inline-flex;align-items:center;gap:5px}
-.sum .mute{font-weight:500;font-variant-numeric:tabular-nums}
-.sum .song{max-width:140px;overflow:hidden;text-overflow:ellipsis;display:inline-block}
-.panel.min{width:max-content;max-width:340px;padding:4px 16px 4px 6px;border-radius:999px;overflow:visible}
-.panel.min .head{grid-template-columns:40px minmax(0,1fr);gap:6px}
-.panel.min .head>div{display:flex;align-items:center;gap:12px}
+/* The pill: the clock and the first line side by side, the other lines under both, all on one left edge. */
+.sum{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;white-space:nowrap;font-size:12px;font-weight:500;color:var(--mute);font-variant-numeric:tabular-nums}
+.sum:first-child{font-size:13px;font-weight:550;color:var(--ink)}
+.sum span{display:inline-flex;align-items:baseline;gap:5px}
+.sum .dot{align-self:center}
+.sum .song{max-width:150px;overflow:hidden;text-overflow:ellipsis;display:inline-block}
+.panel.min{width:max-content;max-width:380px;padding:6px 18px 6px 8px;border-radius:26px;overflow:visible}
+.panel.min .head{grid-template-columns:40px minmax(0,1fr);gap:10px}
+.panel.min .head>div{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:2px;align-items:baseline}
+.panel.min .sums{display:contents}
+.panel.min .sum{grid-column:1 / -1}
+.panel.min .sum:first-child{grid-column:2}
 .panel.min .tawar{width:40px;height:40px}
 .panel.min .time{font-size:17px}
 .panel.min .date,.panel.min .cap{display:none}
@@ -461,7 +468,6 @@ const CSS = `
 .qh{display:flex;align-items:center;gap:8px;margin-bottom:2px}
 .qa.off .stat{opacity:.5}
 .sums{display:flex;flex-direction:column;gap:1px}
-.sum.mac{font-size:12px;color:var(--mute);font-weight:500;font-variant-numeric:tabular-nums}
 .stat.q{grid-template-columns:54px minmax(0,1fr) auto}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .btn{height:36px;border-radius:10px;font:600 14px/1 -apple-system,sans-serif;cursor:pointer;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:var(--ink)}
