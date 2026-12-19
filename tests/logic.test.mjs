@@ -8,7 +8,8 @@ test('mood priority follows the PRD order', () => {
   assert.equal(L.baseMood({ cpu: 95, bridge: bridge([], [{}]) }), 'izin');
   assert.equal(L.baseMood({ cpu: 95, batt: { pct: 5, charging: false } }), 'panik');
   assert.equal(L.baseMood({ cpu: 10, batt: { pct: 5, charging: false } }), 'lapar');
-  assert.equal(L.baseMood({ cpu: 10, batt: { pct: 5, charging: true }, bridge: bridge([{ status: 'working' }]) }), 'fokus');
+  assert.equal(L.baseMood({ cpu: 10, batt: { pct: 5, charging: true, ac: true }, bridge: bridge([{ status: 'working' }]) }), 'fokus');
+  assert.equal(L.baseMood({ cpu: 10, batt: { pct: 5, charging: false, ac: true } }), 'santai', 'plugged in but held back: not hungry');
   assert.equal(L.baseMood({ music: { playing: true }, hour: 1 }), 'joget');
   assert.equal(L.baseMood({ music: { playing: false }, hour: 1 }), 'ngantuk');
   assert.equal(L.baseMood({ hour: 23 }), 'ngantuk');
@@ -112,4 +113,48 @@ test('pill picks: on and off in a fixed order, and no more than PILL_MAX', () =>
   const one = ['cpu'];
   assert.equal(L.togglePill(one, 'nope'), one, 'unknown items are ignored');
   assert.ok(L.PILL_DEFAULT.length <= L.PILL_MAX && L.PILL_DEFAULT.every(k => L.PILL_ITEMS.includes(k)));
+});
+
+test('a panel shrunk by hand opens again for a new permission request or a starting adzan', () => {
+  const b = (pending = [], playing = null) => ({ pending, prayer: { playing } });
+  assert.equal(L.stayMin(true, b([{ id: 'a' }]), b([{ id: 'a' }])), true, 'same request: stays small');
+  assert.equal(L.stayMin(true, b(), b([{ id: 'a' }])), false, 'new request');
+  assert.equal(L.stayMin(true, b([{ id: 'a' }]), b([{ id: 'b' }])), false, 'next request');
+  assert.equal(L.stayMin(true, b(), b()), true);
+  assert.equal(L.stayMin(true, b(), b([], 'asr')), false, 'adzan starts');
+  assert.equal(L.stayMin(true, b([], 'asr'), b([], 'asr')), true, 'shrunk during the adzan: stays small');
+  assert.equal(L.stayMin(true, null, null), true, 'bridge down');
+  assert.equal(L.stayMin(false, b(), b([{ id: 'a' }])), false);
+});
+
+test('hijri date from the Umm al-Qura calendar, with the month number for Ramadan', () => {
+  const h = L.hijri(new Date('2027-02-20T12:00:00'), 'id');
+  assert.equal(h.month, 9);
+  assert.match(h.text, /Ramadan 1448/);
+  assert.match(L.hijri(new Date('2026-12-19T12:00:00'), 'en').text, /Rajab.*1448/);
+});
+
+test('ramadan countdown: imsak before dawn, iftar until Maghrib, tomorrow\'s imsak after it', () => {
+  const times = { fajr: 270, maghrib: 1085 }; // 04.30 and 18.05
+  assert.deepEqual(L.fastCountdown(times, 200, true, true), { kind: 'imsak', at: 260, left: 60 });
+  assert.deepEqual(L.fastCountdown(times, 600, true, true), { kind: 'iftar', at: 1085, left: 485 });
+  assert.deepEqual(L.fastCountdown(times, 1200, true, true), { kind: 'imsakTomorrow', at: 260, left: 500 });
+  assert.equal(L.fastCountdown(times, 1200, true, false), null, 'last fast: nothing after Maghrib');
+  assert.deepEqual(L.fastCountdown(times, 1200, false, true), { kind: 'imsakTomorrow', at: 260, left: 500 }, 'eve of the first fast');
+  assert.equal(L.fastCountdown(times, 600, false, true), null);
+  assert.equal(L.fastCountdown(times, 600, false, false), null);
+});
+
+test('the focus timer puts Tawar in focus; a break does not', () => {
+  const b = focus => ({ sessions: [], pending: [], focus });
+  assert.equal(L.baseMood({ bridge: b({ phase: 'focus', endsAt: 1, length: 1 }) }), 'fokus');
+  assert.equal(L.baseMood({ bridge: b({ phase: 'break', endsAt: 1, length: 1 }) }), 'santai');
+  assert.equal(L.caption('fokus', { bridge: b({ phase: 'focus' }) }), 'Fokus dulu, Tawar jaga');
+});
+
+test('the next event counts as soon from 10 minutes before it', () => {
+  const now = Date.UTC(2026, 11, 19, 6, 0);
+  assert.equal(L.eventSoon({ start: now + 10 * 60_000 }, now), true);
+  assert.equal(L.eventSoon({ start: now + 11 * 60_000 }, now), false);
+  assert.equal(L.eventSoon(null, now), false);
 });

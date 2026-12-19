@@ -4,6 +4,7 @@ import * as L from './lib/logic.js';
 import { tr } from './lib/i18n.js';
 import { Prayers, Settings } from './lib/prayers.jsx';
 import { Activity } from './lib/activity.jsx';
+import { Today } from './lib/agenda.jsx';
 
 // ---- Settings: change, save, and Übersicht reloads the widget ----
 const MODE = 'minimal'; // 'minimal' = pill that grows to the full panel on hover, 'penuh' = always the full panel
@@ -15,7 +16,8 @@ const COLLAPSE_MS = 1500; // minimal mode shrinks this long after the mouse leav
 const DIFF_ROWS = 6; // diff lines shown before "Lihat semua"
 const PRAYER_SOON_MS = 30 * 60_000; // the pill shows the next prayer this long before it
 
-export const command = 'desk-panel.widget/panel.sh';
+// With FLOAT the bridge holds permission requests only while the floating window says it shows the panel.
+export const command = `desk-panel.widget/panel.sh${FLOAT ? ' float' : ''}`;
 export const refreshFrequency = 1000;
 export const className = `top:${NOTCH ? 0 : TOP}px;left:50%;transform:translateX(-50%);`;
 
@@ -52,9 +54,7 @@ function onData(ev, prev, now) {
     rx: L.pushHist(h.rx, rates ? rates[0] : 0),
     tx: L.pushHist(h.tx, rates ? rates[1] : 0),
   };
-  // A new permission request opens a panel the user shrank by hand, so its buttons are in reach.
-  const firstId = p => (p && p.bridge && p.bridge.pending[0] ? p.bridge.pending[0].id : null);
-  const min = prev.min && (firstId(data) === null || firstId(data) === firstId(prev.data));
+  const min = L.stayMin(prev.min, prev.data ? prev.data.bridge : null, bridge);
   return { ...prev, data, error: false, min, net: sample, rates, hist, mood: L.nextMood(prev.mood, cand, now), lastDoneAt: doneAt, reaction, lang, pill };
 }
 
@@ -260,7 +260,7 @@ function Stats({ data, rates, t }) {
       {batt && (
         <div className="kv">
           <span className="l">{t('battery')}</span>
-          <span className={batt.pct < 20 && !batt.charging ? 'warn' : ''}>{batt.pct}% · {batt.charging ? t('charging') : t('onBattery')}</span>
+          <span className={batt.pct < 20 && !batt.ac ? 'warn' : ''}>{batt.pct}% · {t(batt.charging ? 'charging' : batt.ac ? 'pluggedIn' : 'onBattery')}</span>
         </div>
       )}
       {!music && data.mediaHint === 'dia' && (
@@ -294,6 +294,8 @@ function Summary({ data, rates, pill, now, lang, t }) {
   const { cpu, mem, disk, batt, music } = data;
   const next = data.bridge && data.bridge.prayer ? data.bridge.prayer.next : null;
   const top = L.topQuota(data.bridge);
+  const ev = data.bridge && data.bridge.calendar ? data.bridge.calendar.next : null;
+  const focus = data.bridge ? data.bridge.focus : null;
   const pct = (a, b) => Math.round((a / b) * 100);
   const lines = [
     [
@@ -302,6 +304,8 @@ function Summary({ data, rates, pill, now, lang, t }) {
     [
       on('quota') && top && <span key="quota" className={`q ${L.quotaClass(top.pct) || 'mute'}`}>{t('quotaPill', top.agent, Math.round(top.pct))}</span>,
       on('prayer') && next && <span key="prayer" className={next.at - now <= PRAYER_SOON_MS ? 'warn' : 'mute'}>{t(next.name)} {L.clock(L.minuteOfDay(next.at), lang)}</span>,
+      on('meeting') && ev && <span key="meeting" className={L.eventSoon(ev, now) ? 'warn' : 'mute'}><span className="song">{ev.title}</span>{L.clock(L.minuteOfDay(ev.start), lang)}</span>,
+      on('focus') && focus && <span key="focus" className={focus.phase === 'focus' ? '' : 'mute'}>{t(focus.phase === 'focus' ? 'focusPill' : 'breakPill', Math.max(1, Math.ceil((focus.endsAt - now) / 60_000)))}</span>,
       on('music') && music && music.playing && <span key="music" className="mute song">♪ {music.title}</span>,
     ],
     [
@@ -309,7 +313,7 @@ function Summary({ data, rates, pill, now, lang, t }) {
       on('ram') && mem.used !== null && <span key="ram">RAM {pct(mem.used, mem.total)}%</span>,
       on('disk') && disk.total !== null && <span key="disk">Disk {pct(disk.total - disk.free, disk.total)}%</span>,
       on('net') && rates && <span key="net">↓ {L.rate(rates[0], t)} ↑ {L.rate(rates[1], t)}</span>,
-      on('batt') && batt && <span key="batt" className={batt.pct < 20 && !batt.charging ? 'warn' : ''}>{batt.charging ? '⚡' : ''}{batt.pct}%</span>,
+      on('batt') && batt && <span key="batt" className={batt.pct < 20 && !batt.ac ? 'warn' : ''}>{batt.charging ? '⚡' : ''}{batt.pct}%</span>,
     ],
   ].map(items => items.filter(Boolean));
   return (
@@ -322,7 +326,7 @@ function Summary({ data, rates, pill, now, lang, t }) {
 function Tabs({ tab, dispatch, t }) {
   return (
     <div className="tabs" role="tablist" aria-label={t('view')}>
-      {[['main', t('tabMain')], ['activity', t('tabActivity')]].map(([key, text]) => (
+      {[['main', t('tabMain')], ['activity', t('tabActivity')], ['settings', t('settings')]].map(([key, text]) => (
         <button key={key} role="tab" aria-selected={tab === key} onClick={() => dispatch({ type: 'TAB', tab: key })}>{text}</button>
       ))}
     </div>
@@ -342,11 +346,14 @@ export function render(state, dispatch) {
   const t = tr(lang);
   // Stays full while a permission waits or an adzan plays, so their buttons are always in reach.
   // Shrinking by hand wins until the pointer comes back or a new permission request arrives.
-  const full = MODE !== 'minimal' || (!state.min && (state.hover || now - state.leftAt < COLLAPSE_MS || pending.length > 0 || Boolean(prayer && prayer.playing)));
+  // `hold` also tells the floating window not to shrink the panel on a click elsewhere; the – button still does.
+  const hold = pending.length > 0 || Boolean(prayer && prayer.playing);
+  const full = MODE !== 'minimal' || (!state.min && (state.hover || now - state.leftAt < COLLAPSE_MS || hold));
   const tab = prayer && prayer.playing ? 'main' : state.tab; // the adzan stop button lives on the main tab
   const reaction = state.reaction && state.reaction.until > now ? state.reaction : null;
   const mood = state.error ? 'pusing' : reaction ? reaction.mood : state.mood.shown;
   const time = new Date(now);
+  const hijri = L.hijri(now, lang);
   const onMove = e => {
     const svg = e.currentTarget.querySelector('.tawar');
     if (!svg) return;
@@ -358,7 +365,7 @@ export function render(state, dispatch) {
   return (
     <div className="dp">
       <style>{CSS}</style>
-      <section className={`panel${full ? '' : ' min'}${NOTCH ? ' notch' : ''}`} aria-label="Desk panel"
+      <section className={`panel${full ? '' : ' min'}${hold ? ' hold' : ''}${NOTCH ? ' notch' : ''}`} aria-label="Desk panel"
         onMouseEnter={() => dispatch({ type: 'HOVER' })} onMouseLeave={() => dispatch({ type: 'LEAVE' })} onMouseMove={onMove}>
         {full && MODE === 'minimal' && (
           <button className="shrink" onClick={() => dispatch({ type: 'MINIMIZE' })} title={t('minimize')} aria-label={t('minimize')}>
@@ -370,6 +377,7 @@ export function render(state, dispatch) {
           <div>
             <div className="time">{L.clock(L.minuteOfDay(now), lang)}</div>
             <div className="date">{time.toLocaleDateString(t('locale'), { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+            {hijri && <div className="date hijri">{hijri.text}</div>}
             <div className="cap" aria-live="polite">
               <i className="dot" style={{ background: L.captionColor(mood) }} />
               {state.error ? t('unreadable') : data ? L.caption(mood, { bridge, batt: data.batt }, t) : t('loading')}
@@ -384,9 +392,10 @@ export function render(state, dispatch) {
         {full && data && tab === 'activity' && <Activity data={data} hist={state.hist} rates={state.rates} t={t} />}
         {full && tab === 'main' && data && <Sessions bridge={bridge} t={t} />}
         {full && tab === 'main' && bridge && <Quota quota={bridge.quota} now={now} lang={lang} t={t} />}
+        {full && tab === 'main' && <Today bridge={bridge} now={now} lang={lang} t={t} />}
         {full && tab === 'main' && <Prayers prayer={prayer} now={now} lang={lang} t={t} />}
         {full && tab === 'main' && data && <Stats data={data} rates={state.rates} t={t} />}
-        {full && tab === 'main' && data && <Settings lang={lang} prayer={prayer} pill={state.pill} t={t} dispatch={dispatch} />}
+        {full && tab === 'settings' && data && <Settings lang={lang} prayer={prayer} pill={state.pill} t={t} dispatch={dispatch} />}
       </section>
     </div>
   );
@@ -411,6 +420,7 @@ const CSS = `
 .head{display:grid;grid-template-columns:76px 1fr;gap:10px;align-items:center}
 .time{font-size:30px;font-weight:650;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .date{color:var(--mute);margin-top:3px}
+.date.hijri{margin-top:0;font-size:12px}
 .cap{margin-top:6px;display:flex;gap:6px;align-items:center;font-weight:550}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--you);flex:none;display:inline-block}
 /* The pill: the clock and the first line side by side, the other lines under both, all on one left edge. */
@@ -515,7 +525,12 @@ button.row:focus-visible{outline:2px solid var(--work);outline-offset:-2px}
 .stat .v{text-align:right;font-variant-numeric:tabular-nums}
 .bar{height:6px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
 .bar i{display:block;height:100%;border-radius:3px;background:var(--crumb);transition:width .6s ease}
-.bar i.mid{background:var(--wait)}.bar i.hi{background:var(--hot)}
+.bar i.mid{background:var(--wait)}.bar i.hi{background:var(--hot)}.bar i.rest{background:var(--done)}
+.kv+.bar{margin:2px 0 4px}
+.ev{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:4px 0;font-variant-numeric:tabular-nums}
+.ev .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv .more{padding:0;flex:none;white-space:nowrap}
+.fast b{font-weight:600;font-variant-numeric:tabular-nums}
 .kv{display:flex;justify-content:space-between;gap:10px;padding:4px 0;font-variant-numeric:tabular-nums}
 .np{display:flex;gap:8px;align-items:center;padding:6px 0 0;color:var(--crumb)}
 .np div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
@@ -526,7 +541,7 @@ button.row:focus-visible{outline:2px solid var(--work);outline-offset:-2px}
 .np .ctl button:hover{background:rgba(255,255,255,.08)}
 .np .ctl button:focus-visible{outline:2px solid var(--work);outline-offset:-2px}
 .np .ctl svg{width:12px;height:12px;fill:currentColor}
-.tabs{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin-top:12px;padding:3px;border-radius:11px;background:rgba(255,255,255,.06)}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;margin-top:12px;padding:3px;border-radius:11px;background:rgba(255,255,255,.06)}
 .tabs button{height:28px;border:0;border-radius:8px;background:none;color:var(--mute);font:600 12px/1 -apple-system,sans-serif;cursor:pointer}
 .tabs button:hover{color:var(--ink)}
 .tabs button[aria-selected="true"]{background:rgba(255,255,255,.14);color:var(--ink)}

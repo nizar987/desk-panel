@@ -1,10 +1,12 @@
 // Desk panel floating window: shows the Übersicht desk panel widget above all other windows.
 // It loads Übersicht's own local page in a transparent, non-activating panel at the top center of the main screen,
 // hides every other widget, and lets clicks pass through everywhere except on the desk panel itself.
-// It also finds where the Mac is for the prayer times (Locator, below) and tells the bridge.
+// It also finds where the Mac is for the prayer times (Locator, below) and the next calendar event (Agenda), and tells
+// the bridge.
 // Build: install.sh compiles it into DeskPanelFloat.app, because macOS asks for Location Services per app bundle.
 import AppKit
 import CoreLocation
+import EventKit
 import WebKit
 
 let pageURL = URL(string: "http://127.0.0.1:41416/")!
@@ -29,6 +31,7 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var outTicks = 0 // trackMouse ticks since the last mouseout, for the once-a-second repeat
     private var notch = false // the widget's NOTCH variant: the panel hangs from the very top, over the menu bar
     private let locator = Locator()
+    private let agenda = Agenda()
 
     // Where the page's top edge sits: below the menu bar like Übersicht, or at the screen's top edge for the notch.
     private var pageTop: CGFloat { notch ? screen.frame.maxY : screen.visibleFrame.maxY }
@@ -68,7 +71,7 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             MainActor.assumeIsolated { self?.trackMouse() }
         }
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkNotch() }
+            MainActor.assumeIsolated { self?.checkPanel() }
         }
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             nonisolated(unsafe) let down = event // local monitors run on the main thread
@@ -82,11 +85,13 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             MainActor.assumeIsolated { self?.minimize() }
         }
         locator.start()
+        agenda.start()
     }
 
     // Presses the widget's own minimize button, so the shrink goes through one path. No button: already small.
+    // A panel on hold (a permission request waits, or an adzan plays) keeps its buttons in view; only – shrinks it.
     private func minimize() {
-        web.evaluateJavaScript("document.querySelector('#\(widgetID) .panel .shrink')?.click()")
+        web.evaluateJavaScript("document.querySelector('#\(widgetID) .panel:not(.hold) .shrink')?.click()")
     }
 
     // Press and move more than a few points to drag the panel somewhere else; a press without moving stays a click,
@@ -205,11 +210,14 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         }
     }
 
-    // Follows the widget's NOTCH setting, so it is set in one place (index.jsx).
-    private func checkNotch() {
-        web.evaluateJavaScript("!!document.querySelector('#\(widgetID) .panel.notch')") { [weak self] result, _ in
+    // Once a second: tells the bridge the panel is on screen (so it holds permission requests only while someone
+    // can answer them), and follows the widget's NOTCH setting, so it is set in one place (index.jsx).
+    private func checkPanel() {
+        web.evaluateJavaScript("document.querySelector('#\(widgetID) .panel')?.classList.contains('notch') ?? null") { [weak self] result, _ in
             MainActor.assumeIsolated {
-                guard let self, let on = result as? Bool, on != self.notch else { return }
+                guard let self, let on = result as? Bool else { return } // no panel on the page: say nothing
+                postToBridge("alive", [:], quiet: true)
+                guard on != self.notch else { return }
                 self.notch = on
                 self.panel.level = on ? .statusBar : .floating // above the menu bar only when it must cover it
                 self.layout()
@@ -252,6 +260,47 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { retry() }
 }
 
+// The next event in the Mac's calendars within 12 hours, for the panel: all-day, cancelled and declined events left out.
+// Read every minute and whenever a calendar changes. Only the bridge on 127.0.0.1 gets it.
+@MainActor
+final class Agenda: NSObject {
+    private let store = EKEventStore()
+
+    func start() {
+        let done: @Sendable (Bool, Error?) -> Void = { [weak self] _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.refresh() } }
+        }
+        if #available(macOS 14, *) { store.requestFullAccessToEvents(completion: done) } else { store.requestAccess(to: .event, completion: done) }
+        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+        NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+    }
+
+    private func refresh() {
+        let status = EKEventStore.authorizationStatus(for: .event)
+        let allowed: Bool
+        if #available(macOS 14, *) { allowed = status == .fullAccess } else { allowed = status == .authorized }
+        guard allowed else { return postToBridge("calendar", ["status": status == .notDetermined ? "waiting" : "denied"]) }
+        let now = Date()
+        let events = store.events(matching: store.predicateForEvents(withStart: now, end: now.addingTimeInterval(12 * 3600), calendars: nil))
+        let next = events.filter { !$0.isAllDay && $0.startDate > now && $0.status != .canceled && !declined($0) }
+            .min { $0.startDate < $1.startDate }
+        var body: [String: Any] = ["status": "ok"]
+        if let e = next {
+            let ms = { (d: Date) in (d.timeIntervalSince1970 * 1000).rounded() }
+            body["next"] = ["title": e.title ?? "", "start": ms(e.startDate), "end": ms(e.endDate)]
+        }
+        postToBridge("calendar", body)
+    }
+
+    private func declined(_ e: EKEvent) -> Bool {
+        e.attendees?.first(where: { $0.isCurrentUser })?.participantStatus == .declined
+    }
+}
+
 // Where the Mac is, to about 1 km, for the prayer times. Asked at start, every 30 minutes and after the Mac wakes,
 // so a laptop carried between home and office follows along. Only the bridge on 127.0.0.1 gets the place; Apple's
 // geocoder turns it into a city name.
@@ -259,7 +308,6 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 final class Locator: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private let geocoder = CLGeocoder()
-    private let bridge = URL(string: "http://127.0.0.1:\(ProcessInfo.processInfo.environment["DESK_PANEL_PORT"] ?? "47821")/location")!
 
     func start() {
         manager.delegate = self
@@ -305,19 +353,25 @@ final class Locator: NSObject, CLLocationManagerDelegate {
         MainActor.assumeIsolated { send(["status": "unavailable"]) }
     }
 
-    private func send(_ body: [String: Any]) {
-        let tokenFile = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".desk-panel/token")
-        guard let token = try? String(contentsOf: tokenFile, encoding: .utf8),
-              let data = try? JSONSerialization.data(withJSONObject: body) else { return }
-        var req = URLRequest(url: bridge, timeoutInterval: 5)
-        req.httpMethod = "POST"
-        req.setValue(token.trimmingCharacters(in: .whitespacesAndNewlines), forHTTPHeaderField: "X-Desk-Token")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = data
-        URLSession.shared.dataTask(with: req) { _, _, error in
-            if let error { NSLog("desk panel: location not sent: \(error.localizedDescription)") }
-        }.resume()
-    }
+    private func send(_ body: [String: Any]) { postToBridge("location", body) }
+}
+
+// POSTs JSON to the bridge on 127.0.0.1 with the token from ~/.desk-panel/token. quiet: no log when the bridge is
+// down, for the once-a-second heartbeat.
+private func postToBridge(_ path: String, _ body: [String: Any], quiet: Bool = false) {
+    let port = ProcessInfo.processInfo.environment["DESK_PANEL_PORT"] ?? "47821"
+    let tokenFile = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".desk-panel/token")
+    guard let url = URL(string: "http://127.0.0.1:\(port)/\(path)"),
+          let token = try? String(contentsOf: tokenFile, encoding: .utf8),
+          let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+    var req = URLRequest(url: url, timeoutInterval: 5)
+    req.httpMethod = "POST"
+    req.setValue(token.trimmingCharacters(in: .whitespacesAndNewlines), forHTTPHeaderField: "X-Desk-Token")
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    req.httpBody = data
+    URLSession.shared.dataTask(with: req) { _, _, error in
+        if let error, !quiet { NSLog("desk panel: \(path) not sent: \(error.localizedDescription)") }
+    }.resume()
 }
 
 private func jsString(_ s: String) -> String {

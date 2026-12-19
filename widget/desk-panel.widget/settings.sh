@@ -1,5 +1,6 @@
 #!/bin/bash
-# settings.sh lang <id|en> | adzan <on|off> | pill <item,item,...> | stop | test [fajr]: settings from the panel to the bridge.
+# settings.sh lang <id|en> | adzan <on|off> | pill <item,item,...> | stop | test [fajr] | focus <start|stop>:
+# settings and actions from the panel to the bridge.
 # The bridge checks the pill items against its own list; here only their shape: lowercase words, at most 7.
 if [ "$1" = pill ]; then
   [[ "$2" =~ ^([a-z]+(,[a-z]+){0,6})?$ ]] || exit 1
@@ -13,6 +14,7 @@ case "$1 $2" in
   "adzan off") path=settings body='{"adzan":false}' ;;
   "stop " | "test ") path=adzan body="{\"action\":\"$1\"}" ;;
   "test fajr") path=adzan body='{"action":"test","prayer":"fajr"}' ;;
+  "focus start" | "focus stop") path=focus body="{\"action\":\"$2\"}" ;;
   "pill-ok ") ;;
   *) exit 1 ;;
 esac

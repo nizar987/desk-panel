@@ -47,6 +47,10 @@ const TTY = /^ttys\d{1,4}$/;
 const APP_ID = /^[A-Za-z0-9.-]{1,80}$/; // macOS bundle id of the terminal app
 const ACCOUNT_ID = /^[0-9a-f-]{36}$/i;
 const PLAYER = process.env.DESK_PANEL_PLAYER || 'afplay'; // plays the adzan file
+const FOCUS_MS = Number(process.env.DESK_PANEL_FOCUS_MS) || 25 * 60_000; // focus timer: work, then a break
+const BREAK_MS = Number(process.env.DESK_PANEL_BREAK_MS) || 5 * 60_000;
+const CALENDAR_STALE_MS = 5 * 60_000; // the floating window sends the next event every minute
+const MAX_TITLE = 60;
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 
 const TOKEN = Buffer.from(fs.readFileSync(path.join(DIR, 'token'), 'utf8').trim());
@@ -55,6 +59,8 @@ if (TOKEN.length < 32) throw new Error(`Token in ${DIR}/token is too short`);
 let sessions = new Map(); // session id -> session
 const pending = new Map(); // request id -> permission request (with the held hook response)
 let lastPoll = 0;
+let floatMode = false; // the widget draws the panel only in the floating window (FLOAT in index.jsx)
+let lastAlive = 0; // last word from the floating window that it shows the panel
 let lastDoneAt = 0;
 const settings = store(DIR);
 const t = (...a) => text(settings.load().lang)(...a);
@@ -63,6 +69,8 @@ let lastAdzanKey = '';
 let locationStatus = 'waiting'; // last word from the floating window: 'waiting' | 'ok' | 'denied' | 'unavailable'
 let claudeQuota = []; // windows from the last status line call
 let codexQuota = [];
+let focus = null; // { phase: 'focus' | 'break', endsAt } while the focus timer runs
+let calendar = { status: 'waiting', next: null, at: 0 }; // from the floating window; next: { title, start, end }
 let codexAt = 0;
 let usageAt = 0;
 let usageAccount = null; // { uuid, label } of the Claude Code sign-in whose usage was read
@@ -72,6 +80,8 @@ const readCodex = codexReader(CODEX_SESSIONS);
 const oneLine = s => String(s).replace(/\s+/g, ' ').trim().slice(0, 80);
 const projectOf = cwd => path.basename(String(cwd || '')) || t('noFolder');
 const hasPending = sid => [...pending.values()].some(r => r.sessionId === sid);
+// Someone can see the panel: the widget polls, and in floating mode the floating window is up too.
+const panelSeen = now => now - lastPoll <= PANEL_IDLE_MS && (!floatMode || now - lastAlive <= PANEL_IDLE_MS);
 
 function activity(tool, input) {
   if (input && typeof input.command === 'string') return `${tool}: ${oneLine(input.command)}`;
@@ -268,7 +278,7 @@ function onPermission(ev, res) {
     project: projectOf(ev.cwd), tool, detail: questions ? questions.map(q => q.question).join('\n') : detail(ev.tool_input),
     diff: questions ? null : diffOf(ev.tool_input), questions, createdAt: Date.now(), notifiedAt: 0,
   };
-  if (Date.now() - lastPoll > PANEL_IDLE_MS) {
+  if (!panelSeen(Date.now())) {
     log(req, 'terminal', 'panel tidak aktif');
     touch(ev, { status: 'you', activity: t('answeredInTerminal') });
     return res.end();
@@ -370,10 +380,37 @@ function readUsage() {
     });
 }
 
+// Focus ends in a break with a notification; the break ends the timer, and the next focus starts from the panel.
+function tickFocus(now) {
+  if (!focus || now < focus.endsAt) return;
+  if (focus.phase === 'focus') {
+    focus = { phase: 'break', endsAt: now + BREAK_MS };
+    alert(t('breakTitle'), t('breakBody', Math.round(BREAK_MS / 60_000)), 'Glass');
+  } else {
+    focus = null;
+    alert(t('backTitle'), t('backBody'), 'Glass');
+  }
+}
+
+// The next event as the panel shows it: gone once it starts, or when the floating window has gone quiet.
+function calendarState(now) {
+  const { status, next, at } = calendar;
+  const fresh = status !== 'ok' || now - at < CALENDAR_STALE_MS;
+  return { status: fresh ? status : 'waiting', next: fresh && next && next.start > now ? next : null };
+}
+
+// { title, start, end } with times in ms, title on one line and clipped; null when anything is off.
+function eventOf(v) {
+  if (!v || typeof v !== 'object' || typeof v.title !== 'string') return null;
+  if (![v.start, v.end].every(n => typeof n === 'number' && Number.isFinite(n))) return null;
+  return { title: v.title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE), start: v.start, end: v.end };
+}
+
 function sweep() {
   const now = Date.now();
   announcePrayers(now);
-  if (now - lastPoll > PANEL_IDLE_MS) [...pending.keys()].forEach(id => finish(id, 'terminal', 'panel tidak aktif'));
+  tickFocus(now);
+  if (!panelSeen(now)) [...pending.keys()].forEach(id => finish(id, 'terminal', 'panel tidak aktif'));
   [...pending.values()].filter(r => now - r.notifiedAt >= RENOTIFY_MS).forEach(notify);
   sessions = new Map([...sessions].filter(([id, s]) => hasPending(id)
     || (now - s.updated < STALE_MS && !(s.status === 'done' && now - s.updated >= DONE_TTL_MS))));
@@ -389,7 +426,9 @@ function state() {
   const mine = !lastAccount || !usageAccount || usageAccount.uuid.toLowerCase() === lastAccount.toLowerCase();
   const claude = { agent: 'Claude', windows: current(claudeQuota, now), account: usageAccount ? usageAccount.label : '', active: mine };
   const quota = [claude, { agent: 'Codex', windows: current(codexQuota, now), account: '', active: true }].filter(q => q.windows.length);
-  return { now, lastDoneAt, lang, pill, sessions: [...sessions.values()], pending: list, prayer: prayerState(now), quota };
+  const timer = focus && { ...focus, length: focus.phase === 'focus' ? FOCUS_MS : BREAK_MS };
+  return { now, lastDoneAt, lang, pill, sessions: [...sessions.values()], pending: list, prayer: prayerState(now), quota,
+    focus: timer, focusPlan: [FOCUS_MS, BREAK_MS], calendar: calendarState(now) };
 }
 
 function readJson(req) {
@@ -426,7 +465,13 @@ async function handle(req, res) {
   const url = new URL(req.url, 'http://127.0.0.1');
   if (req.method === 'GET' && url.pathname === '/state') {
     lastPoll = Date.now();
+    floatMode = url.searchParams.get('float') === '1';
     return send(res, 200, state());
+  }
+  // From the floating window, every second while the panel is on its page.
+  if (req.method === 'POST' && url.pathname === '/alive') {
+    lastAlive = Date.now();
+    return send(res, 200, { ok: true });
   }
   if (req.method === 'POST' && url.pathname === '/hook') {
     const q = url.searchParams;
@@ -473,6 +518,22 @@ async function handle(req, res) {
     const name = typeof city === 'string' && city.trim() ? city : `${round(lat)}, ${round(lon)}`;
     settings.save({ lat: round(lat), lon: round(lon), city: name });
     return send(res, 200, { saved: true });
+  }
+  if (req.method === 'POST' && url.pathname === '/focus') {
+    const { action } = await readJson(req);
+    if (action === 'start') focus = { phase: 'focus', endsAt: Date.now() + FOCUS_MS };
+    else if (action === 'stop') focus = null;
+    else return send(res, 400, { error: 'bad action' });
+    return send(res, 200, { ok: true });
+  }
+  // From the floating window: the next calendar event in the coming 12 hours, or why it cannot read the calendar.
+  if (req.method === 'POST' && url.pathname === '/calendar') {
+    const body = await readJson(req);
+    if (!['ok', 'denied', 'waiting'].includes(body.status)) return send(res, 400, { error: 'bad status' });
+    const next = body.status === 'ok' && body.next != null ? eventOf(body.next) : null;
+    if (body.status === 'ok' && body.next != null && !next) return send(res, 400, { error: 'bad event' });
+    calendar = { status: body.status, next, at: Date.now() };
+    return send(res, 200, { ok: true });
   }
   if (req.method === 'POST' && url.pathname === '/adzan') {
     const { action, prayer } = await readJson(req);

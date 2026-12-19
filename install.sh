@@ -119,6 +119,8 @@ if xcrun --find swiftc >/dev/null 2>&1; then
   <key>LSUIElement</key><true/>
   <key>NSLocationUsageDescription</key><string>Desk panel memakai lokasi Mac (sekitar 1 km) untuk menghitung jadwal salat.</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>Desk panel memakai lokasi Mac (sekitar 1 km) untuk menghitung jadwal salat.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Desk panel menampilkan agenda berikutnya dari Kalender di panel.</string>
+  <key>NSCalendarsUsageDescription</key><string>Desk panel menampilkan agenda berikutnya dari Kalender di panel.</string>
 </dict></plist>
 INFO
   codesign --force --sign - "$APP" >/dev/null 2>&1 || echo "   codesign gagal; izin lokasi mungkin tidak bisa diminta."
@@ -137,6 +139,7 @@ PLIST
   echo "   Selesai. Pastikan Übersicht jalan (dan nyala saat login)."
   echo "   macOS akan bertanya apakah DeskPanelFloat boleh memakai lokasi: izinkan supaya jadwal salat mengikuti tempatmu."
   echo "   Kalau tidak muncul atau terlanjur ditolak: System Settings > Privacy & Security > Location Services > DeskPanelFloat."
+  echo "   macOS juga bertanya soal Kalender: izinkan supaya agenda berikutnya tampil di panel (System Settings > Privacy & Security > Calendars)."
 else
   echo "   swiftc tidak ada. Pasang dengan: xcode-select --install, lalu jalankan ./install.sh lagi."
   echo "   Sampai itu, set FLOAT = false di index.jsx supaya panel tampil di desktop."

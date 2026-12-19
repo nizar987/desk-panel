@@ -15,7 +15,7 @@ const TOKEN = 'a'.repeat(64);
 fs.writeFileSync(path.join(DIR, 'token'), TOKEN, { mode: 0o600 });
 // Stand-ins for the Keychain (never the real one) and for Anthropic's usage endpoint.
 const USAGE_PORT = PORT + 100;
-const env = { ...process.env, DESK_PANEL_DIR: DIR, DESK_PANEL_PORT: String(PORT), DESK_PANEL_NOTIFY: '0', DESK_PANEL_IDLE_MS: '1500', HOME: DIR,
+const env = { ...process.env, DESK_PANEL_DIR: DIR, DESK_PANEL_PORT: String(PORT), DESK_PANEL_NOTIFY: '0', DESK_PANEL_IDLE_MS: '1500', HOME: DIR, DESK_PANEL_FOCUS_MS: '500', DESK_PANEL_BREAK_MS: '2500',
   DESK_PANEL_PLAYER: path.join(DIR, 'player.sh'), DESK_PANEL_SECURITY: path.join(DIR, 'security.sh'),
   DESK_PANEL_USAGE_URL: `http://127.0.0.1:${USAGE_PORT}/api/oauth/usage` };
 fs.writeFileSync(path.join(DIR, 'security.sh'), `#!/bin/sh\necho "$@" > "${path.join(DIR, 'security-args')}"\n`
@@ -287,6 +287,51 @@ test('no panel polling: request falls back to the terminal, never approves', asy
   assert.ok(Date.now() - t0 < 4000);
 });
 
+test('floating mode: requests wait only while the floating window shows the panel', async () => {
+  const floatState = async () => JSON.parse((await call('GET', '/state?float=1')).text);
+  await floatState();
+  assert.equal((await call('POST', '/hook', ask('rm -rf build'))).text, '', 'no floating window: straight to the terminal');
+  assert.equal((await call('POST', '/alive')).status, 200);
+  await floatState();
+  const hook = call('POST', '/hook', ask('rm -rf dist'));
+  await sleep(100);
+  const st = await floatState();
+  assert.equal(st.pending.length, 1);
+  await call('POST', '/decide', { id: st.pending[0].id, decision: 'deny' });
+  assert.equal(JSON.parse((await hook).text).hookSpecificOutput.decision.behavior, 'deny');
+  await state(); // back to the desktop widget for the other tests
+});
+
+test('focus timer: focus, then a break, and stop ends it', async () => {
+  assert.equal((await call('POST', '/focus', { action: 'nap' })).status, 400);
+  assert.equal((await call('POST', '/focus', { action: 'start' })).status, 200);
+  let f = (await state()).focus;
+  assert.equal(f.phase, 'focus');
+  assert.equal(f.length, 500);
+  await sleep(1600); // the 1 s sweep moves it on after 500 ms
+  f = (await state()).focus;
+  assert.equal(f.phase, 'break');
+  assert.equal(f.length, 2500);
+  await call('POST', '/focus', { action: 'stop' });
+  assert.equal((await state()).focus, null);
+});
+
+test('calendar: the next event from the floating window, checked and clipped', async () => {
+  assert.equal((await state()).calendar.status, 'waiting');
+  assert.equal((await call('POST', '/calendar', { status: 'maybe' })).status, 400);
+  assert.equal((await call('POST', '/calendar', { status: 'ok', next: { title: 'x', start: 'soon', end: 1 } })).status, 400);
+  const start = Date.now() + 3600e3;
+  await call('POST', '/calendar', { status: 'ok', next: { title: `  Standup\n${'tim '.repeat(30)}`, start, end: start + 900e3 } });
+  const c = (await state()).calendar;
+  assert.equal(c.status, 'ok');
+  assert.equal(c.next.start, start);
+  assert.ok(c.next.title.startsWith('Standup tim') && c.next.title.length <= 60);
+  await call('POST', '/calendar', { status: 'ok', next: { title: 'Lewat', start: Date.now() - 1000, end: Date.now() + 1000 } });
+  assert.equal((await state()).calendar.next, null, 'an event that has started is not next');
+  await call('POST', '/calendar', { status: 'denied' });
+  assert.deepEqual((await state()).calendar, { status: 'denied', next: null });
+});
+
 test('desk-hook script passes the decision through curl', async () => {
   await state();
   const p = spawn(path.join(ROOT, 'bridge/desk-hook'), ['PermissionRequest'], { env });
@@ -344,6 +389,8 @@ test('the minimal pill items: known ones only, each once, at most 7, saved in a 
   assert.equal((await call('POST', '/settings', { pill: 'cpu' })).status, 400);
   assert.equal((await call('POST', '/settings', { pill: ['music', 'ram'] })).status, 200);
   assert.deepEqual((await state()).pill, ['music', 'ram']);
+  assert.equal((await call('POST', '/settings', { pill: ['focus', 'cpu', 'meeting', 'prayer'] })).status, 200);
+  assert.deepEqual((await state()).pill, ['prayer', 'meeting', 'focus', 'cpu']);
   assert.equal((await call('POST', '/settings', { pill: [] })).status, 200);
   assert.deepEqual((await state()).pill, []);
   fs.rmSync(path.join(DIR, 'settings.json'));

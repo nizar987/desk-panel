@@ -37,9 +37,11 @@ batt=null
 b=$(pmset -g batt)
 pct=$(printf '%s' "$b" | grep -Eo '[0-9]+%' | head -1 | tr -d %)
 if [ -n "$pct" ]; then
-  charging=false
-  case "$b" in *"AC Power"*) charging=true ;; esac
-  batt="{\"pct\":$(num "$pct"),\"charging\":$charging}"
+  # ac: plugged in. charging: filling up; a full battery ("charged") or one held back ("not charging") is only ac.
+  ac=false charging=false
+  case "$b" in *"AC Power"*) ac=true ;; esac
+  case "$b" in *"; charging;"* | *"finishing charge"*) charging=true ;; esac
+  batt="{\"pct\":$(num "$pct"),\"charging\":$charging,\"ac\":$ac}"
 fi
 
 # Now playing, refreshed every 5 s: Music, Spotify, then YouTube in a browser (media.sh). Only asks apps that are
@@ -65,7 +67,9 @@ IFS=$'\t' read -r m_state m_app m_ctl m_title m_artist < "$music_cache"
 media_hint=null
 [ "$music" = null ] && grep -qs 'launch flag' "$CACHE/media-Dia.err" && media_hint='"dia"'
 
-bridge=$(curl -sf --noproxy '*' -m 0.5 -H "X-Desk-Token: $(cat "$DIR/token" 2>/dev/null)" "http://127.0.0.1:$PORT/state" 2>/dev/null)
+# "float": the panel shows only in the floating window, so the bridge also checks that window is alive.
+q=""; [ "$1" = float ] && q="?float=1"
+bridge=$(curl -sf --noproxy '*' -m 0.5 -H "X-Desk-Token: $(cat "$DIR/token" 2>/dev/null)" "http://127.0.0.1:$PORT/state$q" 2>/dev/null)
 [ -n "$bridge" ] || bridge=null
 
 printf '{"cpu":%s,"mem":{"used":%s,"total":%s},"disk":{"total":%s,"free":%s},"net":%s,"batt":%s,"music":%s,"mediaHint":%s,"apps":[%s],"bridge":%s}\n' \
