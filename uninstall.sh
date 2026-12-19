@@ -32,5 +32,5 @@ if [ -f "$DIR/agent-config.js" ]; then
   remove_hooks gemini "$HOME/.gemini/settings.json"
 fi
 
-rm -rf "$WIDGETS/desk-panel.widget"
+rm -rf "$WIDGETS/desk-panel.widget" "$HOME/Applications/Dia Panel.app"
 echo "Widget dihapus. Folder $DIR dibiarkan; hapus sendiri kalau tidak perlu: rm -rf ~/.desk-panel"

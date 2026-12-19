@@ -33,7 +33,7 @@ Ubah konstanta di bagian atas `widget/desk-panel.widget/index.jsx` (atau salinan
 
 | Konstanta | Isi |
 |---|---|
-| `MODE` | `'minimal'` (default): pil kecil yang membesar jadi panel penuh saat kursor di atasnya. `'penuh'`: selalu panel penuh |
+| `MODE` | `'minimal'` (default): pil kecil yang membesar jadi panel penuh saat kursor di atasnya. Tombol – di pojok kanan atas, atau klik di mana saja di luar panel, langsung mengecilkannya lagi. `'penuh'`: selalu panel penuh |
 | `NOTCH` | `true` untuk panel hitam yang menggantung dari notch, di atas menu bar. Jendela melayang mengikutinya otomatis. Atur `MENUBAR` ke tinggi menu bar layarmu |
 | `FLOAT` | `true` (default): panel digambar oleh jendela melayang dan selalu di atas jendela lain, bisa digeser (tekan lalu geser, posisinya diingat) dan dikembalikan ke tengah dengan double-klik. Kalau ditaruh di separuh bawah layar, panel otomatis membuka ke atas. `false`: panel di desktop, tertutup jendela |
 | `TOP` | Jarak dari bawah menu bar dalam px |
@@ -41,6 +41,8 @@ Ubah konstanta di bagian atas `widget/desk-panel.widget/index.jsx` (atau salinan
 ### Bahasa, jadwal salat, dan adzan
 
 Bahasa (Indonesia atau English) dan adzan (nyala atau mati) dipilih di bagian **Pengaturan** di bawah panel. Pilihannya disimpan di `~/.desk-panel/settings.json`.
+
+Di bagian yang sama, **Isi pil minimal** menentukan apa saja yang tampil saat panel kecil: dikelompokkan jadi **Agent AI** (status sesi, kuota), **Harian** (sholat berikutnya, musik), dan **Mac ini** (CPU, RAM, disk, network, baterai). Agent AI dan Harian tampil di baris atas pil, angka Mac di baris bawah. Paling banyak 7 sekaligus. Kalau sudah 7, pilihan lain jadi abu-abu sampai ada yang dimatikan.
 
 Lokasi untuk jadwal salat dicari otomatis. Jendela melayang (`DeskPanelFloat.app`) meminta lokasi Mac ke Location Services dengan ketelitian sekitar 1 km. Lokasi dicek saat start, tiap 30 menit, dan 20 detik setelah Mac bangun dari sleep, jadi jadwalnya ikut berpindah antara rumah dan kantor.
 
@@ -57,6 +59,14 @@ Lokasi untuk jadwal salat dicari otomatis. Jendela melayang (`DeskPanelFloat.app
 - Saat masuk waktu salat, bridge mengirim notifikasi dan memutar `~/.desk-panel/adzan.mp3`. Kalau ada `adzan-subuh.mp3`, file itu dipakai untuk Subuh. File adzan tidak disertakan, jadi siapkan sendiri. File yang ditaruh di folder proyek ini ikut disalin ke `~/.desk-panel` saat `install.sh` dijalankan. Selama belum ada file, notifikasinya hanya berbunyi biasa.
 - Selama adzan diputar, panel tetap terbuka penuh dan ada tombol **Hentikan**. **Coba suara** di Pengaturan memutar adzan untuk mengecek file dan volumenya, dan **Coba subuh** muncul kalau ada `adzan-subuh.mp3`.
 - Adzan hanya diputar kalau Mac menyala tepat di menit masuk waktu. Mac yang baru bangun setelah itu tidak memutarnya.
+
+### Musik dan YouTube
+
+Bagian **Mac ini** menampilkan lagu dari Music, Spotify, atau video YouTube (termasuk YouTube Music) yang sedang diputar atau dijeda, dengan tombol sebelumnya, putar/jeda, dan berikutnya. Yang sedang diputar didahulukan dari yang dijeda.
+
+- YouTube dibaca dari tab Chrome, Arc, Brave, Dia, atau Safari yang sedang terbuka, termasuk video di miniplayer. Firefox belum bisa.
+- Browser harus mengizinkan JavaScript dari Apple Events. Di Chrome dan Brave: menu **View › Developer › Allow JavaScript from Apple Events**. Di Safari: aktifkan menu Develop di Settings › Advanced, lalu **Develop › Allow JavaScript from Apple Events**. Dia hanya mengizinkannya kalau dibuka dengan flag khusus, jadi `install.sh` membuat `~/Applications/Dia Panel.app`: buka Dia lewat app itu (kalau Dia sedang terbuka, app itu menawarkan untuk membukanya ulang). Tanpa izin ini, YouTube tidak muncul, dan alasannya tercatat di `$TMPDIR/desk-panel/media-<browser>.err`.
+- Saat pertama jalan, macOS bertanya apakah Übersicht boleh mengontrol browser tersebut. Pilih OK.
 
 ## Cara kerja
 
@@ -94,4 +104,5 @@ Menghapus LaunchAgent, hooks desk panel di config Claude, Codex, dan Gemini (hoo
 - Hooks di Claude Code sungguhan. Format keputusan `PermissionRequest` mengikuti dokumentasi, dan perlu dicek apakah prompt terminal tertahan selama panel menunggu (PRD tahap 0).
 - Varian notch (`NOTCH = true`) di layar asli.
 - Hooks Codex dan Gemini di CLI sungguhan. Format `PermissionRequest` Codex mengikuti dokumentasi resminya.
+- Kontrol YouTube di tiap browser. Skripnya sudah dikompilasi untuk Chrome, Arc, Brave, Dia, dan Safari, tapi belum dicoba memutar video sungguhan.
 - Klik pertama pada tombol di jendela melayang. Kalau klik pertama hanya memfokuskan jendela, perlu diperbaiki.

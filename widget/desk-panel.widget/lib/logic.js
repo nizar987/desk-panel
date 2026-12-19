@@ -4,6 +4,25 @@ import { tr } from './i18n.js';
 
 const ID = tr('id');
 
+// What the minimal pill may show, by category, in the order it shows them. Agents and daily go on the pill's
+// top line, the Mac's numbers on the line below. Same items as PILL_ITEMS in bridge/settings.js.
+export const PILL_GROUPS = [
+  ['agent', ['status', 'quota']],
+  ['daily', ['prayer', 'music']],
+  ['mac', ['cpu', 'ram', 'disk', 'net', 'batt']],
+];
+export const PILL_ITEMS = PILL_GROUPS.flatMap(([, items]) => items);
+export const PILL_MAX = 7;
+export const PILL_DEFAULT = ['status', 'quota', 'prayer', 'music', 'cpu', 'batt'];
+
+// Turns one item on or off; a new item past PILL_MAX is refused. Keeps the PILL_ITEMS order.
+export function togglePill(sel, key) {
+  if (!PILL_ITEMS.includes(key)) return sel;
+  if (!sel.includes(key) && sel.length >= PILL_MAX) return sel;
+  const next = sel.includes(key) ? sel.filter(k => k !== key) : [...sel, key];
+  return PILL_ITEMS.filter(k => next.includes(k));
+}
+
 export const ORDER = { permission: 0, working: 1, you: 2, done: 3 };
 export const STATUS = { // [text key, colour]
   permission: ['st_permission', 'var(--wait)'],
@@ -33,7 +52,7 @@ export function baseMood({ cpu = 0, batt = null, music = null, bridge = null, ho
   const top = topQuota(bridge);
   if (top && top.pct >= QUOTA_HOT) return 'pusing';
   if (bridge && bridge.sessions.some(s => s.status === 'working')) return 'fokus';
-  if (music) return 'joget';
+  if (music && music.playing) return 'joget';
   if (hour >= 23 || hour < 5) return 'ngantuk';
   if (cpu >= 50) return 'sibuk';
   return 'santai';

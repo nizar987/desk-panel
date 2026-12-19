@@ -9,7 +9,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
-const { LANGS, inRange, store, text } = require('./settings.js');
+const { LANGS, inRange, pillList, store, text } = require('./settings.js');
 const { NAMES, schedule, nextPrayer, duePrayer } = require('./prayer.js');
 const { claudeWindows, usageWindows, accessTokenOf, codexReader, current } = require('./quota.js');
 
@@ -382,14 +382,14 @@ function sweep() {
 function state() {
   const list = [...pending.values()].sort((a, b) => a.createdAt - b.createdAt).map(({ res, notifiedAt, input, ...r }) => r);
   const now = Date.now();
-  const { lang } = settings.load();
+  const { lang, pill } = settings.load();
   if (now - codexAt >= CODEX_EVERY_MS) { codexAt = now; codexQuota = readCodex(); } // only while the panel asks
   if (now - usageAt >= USAGE_EVERY_MS) { usageAt = now; readUsage(); }
   // Claude limits belong to the Keychain sign-in; they are marked inactive when the newest session runs on another account.
   const mine = !lastAccount || !usageAccount || usageAccount.uuid.toLowerCase() === lastAccount.toLowerCase();
   const claude = { agent: 'Claude', windows: current(claudeQuota, now), account: usageAccount ? usageAccount.label : '', active: mine };
   const quota = [claude, { agent: 'Codex', windows: current(codexQuota, now), account: '', active: true }].filter(q => q.windows.length);
-  return { now, lastDoneAt, lang, sessions: [...sessions.values()], pending: list, prayer: prayerState(now), quota };
+  return { now, lastDoneAt, lang, pill, sessions: [...sessions.values()], pending: list, prayer: prayerState(now), quota };
 }
 
 function readJson(req) {
@@ -458,7 +458,8 @@ async function handle(req, res) {
     const body = await readJson(req);
     if ('lang' in body && !LANGS.includes(body.lang)) return send(res, 400, { error: 'bad lang' });
     if ('adzan' in body && typeof body.adzan !== 'boolean') return send(res, 400, { error: 'bad adzan' });
-    const patch = Object.fromEntries(['lang', 'adzan'].filter(k => k in body).map(k => [k, body[k]]));
+    if ('pill' in body && !pillList(body.pill)) return send(res, 400, { error: 'bad pill' });
+    const patch = Object.fromEntries(['lang', 'adzan', 'pill'].filter(k => k in body).map(k => [k, body[k]]));
     return send(res, 200, settings.save(patch));
   }
   // From the floating window: where the Mac is now (rounded to about 1 km), or why it cannot tell.
