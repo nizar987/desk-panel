@@ -40,9 +40,9 @@ Ubah konstanta di bagian atas `widget/desk-panel.widget/index.jsx` (atau salinan
 
 ### Bahasa, jadwal salat, dan adzan
 
-Bahasa (Indonesia atau English) dan adzan (nyala atau mati) dipilih di bagian **Pengaturan** di bawah panel. Pilihannya disimpan di `~/.desk-panel/settings.json`.
+Bahasa (Indonesia atau English) dan adzan (nyala atau mati) dipilih di tab **Pengaturan**. Pilihannya disimpan di `~/.desk-panel/settings.json`.
 
-Di bagian yang sama, **Isi pil minimal** menentukan apa saja yang tampil saat panel kecil: dikelompokkan jadi **Agent AI** (status sesi, kuota), **Harian** (sholat berikutnya, musik), dan **Mac ini** (CPU, RAM, disk, network, baterai). Agent AI dan Harian tampil di baris atas pil, angka Mac di baris bawah. Paling banyak 7 sekaligus. Kalau sudah 7, pilihan lain jadi abu-abu sampai ada yang dimatikan.
+Di bagian yang sama, **Isi pil minimal** menentukan apa saja yang tampil saat panel kecil: dikelompokkan jadi **Agent AI** (status sesi, kuota), **Harian** (sholat berikutnya, agenda berikutnya, timer fokus, musik), dan **Mac ini** (CPU, RAM, disk, network, baterai). Agent AI dan Harian tampil di baris atas pil, angka Mac di baris bawah. Paling banyak 7 sekaligus. Kalau sudah 7, pilihan lain jadi abu-abu sampai ada yang dimatikan.
 
 Lokasi untuk jadwal salat dicari otomatis. Jendela melayang (`DeskPanelFloat.app`) meminta lokasi Mac ke Location Services dengan ketelitian sekitar 1 km. Lokasi dicek saat start, tiap 30 menit, dan 20 detik setelah Mac bangun dari sleep, jadi jadwalnya ikut berpindah antara rumah dan kantor.
 
@@ -59,6 +59,13 @@ Lokasi untuk jadwal salat dicari otomatis. Jendela melayang (`DeskPanelFloat.app
 - Saat masuk waktu salat, bridge mengirim notifikasi dan memutar `~/.desk-panel/adzan.mp3`. Kalau ada `adzan-subuh.mp3`, file itu dipakai untuk Subuh. File adzan tidak disertakan, jadi siapkan sendiri. File yang ditaruh di folder proyek ini ikut disalin ke `~/.desk-panel` saat `install.sh` dijalankan. Selama belum ada file, notifikasinya hanya berbunyi biasa.
 - Selama adzan diputar, panel tetap terbuka penuh dan ada tombol **Hentikan**. **Coba suara** di Pengaturan memutar adzan untuk mengecek file dan volumenya, dan **Coba subuh** muncul kalau ada `adzan-subuh.mp3`.
 - Adzan hanya diputar kalau Mac menyala tepat di menit masuk waktu. Mac yang baru bangun setelah itu tidak memutarnya.
+- Tanggal Hijriah tampil di bawah tanggal biasa, dihitung tanpa internet dengan kalender Umm al-Qura. Tanggal resmi Kemenag ditetapkan lewat rukyat, jadi bisa beda satu hari.
+- Selama Ramadan, jadwal salat menampilkan hitung mundur imsak (10 menit sebelum Subuh), lalu buka puasa (Magrib), lalu imsak besok.
+
+### Hari ini: agenda dan timer fokus
+
+- **Agenda berikutnya** diambil dari aplikasi Kalender oleh `DeskPanelFloat.app`: acara terdekat dalam 12 jam, tanpa acara seharian, acara batal, atau undangan yang kamu tolak. Di pil, acara ini berubah kuning 10 menit sebelum mulai. Saat pertama jalan, macOS bertanya apakah DeskPanelFloat boleh membaca Kalender. Judul acara hanya dikirim ke bridge di 127.0.0.1.
+- **Timer fokus**: tekan **Mulai fokus** untuk 25 menit fokus, lalu 5 menit istirahat. Di akhir tiap bagian ada notifikasi. Selama fokus, Tawar ikut fokus. Timer disimpan di bridge, jadi tidak hilang kalau widget dimuat ulang, tapi berhenti kalau bridge restart.
 
 ### Musik dan YouTube
 

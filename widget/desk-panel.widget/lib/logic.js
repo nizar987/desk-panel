@@ -8,7 +8,7 @@ const ID = tr('id');
 // top line, the Mac's numbers on the line below. Same items as PILL_ITEMS in bridge/settings.js.
 export const PILL_GROUPS = [
   ['agent', ['status', 'quota']],
-  ['daily', ['prayer', 'music']],
+  ['daily', ['prayer', 'meeting', 'focus', 'music']],
   ['mac', ['cpu', 'ram', 'disk', 'net', 'batt']],
 ];
 export const PILL_ITEMS = PILL_GROUPS.flatMap(([, items]) => items);
@@ -48,10 +48,11 @@ export const quotaClass = pct => (pct >= QUOTA_HOT ? 'hot' : pct >= QUOTA_WARN ?
 export function baseMood({ cpu = 0, batt = null, music = null, bridge = null, hour = 12 }) {
   if (bridge && bridge.pending.length) return 'izin';
   if (cpu >= 85) return 'panik';
-  if (batt && batt.pct < 20 && !batt.charging) return 'lapar';
+  if (batt && batt.pct < 20 && !batt.ac) return 'lapar';
   const top = topQuota(bridge);
   if (top && top.pct >= QUOTA_HOT) return 'pusing';
   if (bridge && bridge.sessions.some(s => s.status === 'working')) return 'fokus';
+  if (bridge && bridge.focus && bridge.focus.phase === 'focus') return 'fokus';
   if (music && music.playing) return 'joget';
   if (hour >= 23 || hour < 5) return 'ngantuk';
   if (cpu >= 50) return 'sibuk';
@@ -62,6 +63,14 @@ export function nextMood(prev, cand, now) {
   const instant = cand === 'izin' || prev.shown === 'izin';
   if (cand !== prev.cand) return instant ? { shown: cand, cand, since: now } : { ...prev, cand, since: now };
   return instant || now - prev.since >= HOLD_MS ? { ...prev, shown: cand } : prev;
+}
+
+// A panel shrunk by hand stays small, except for a new permission request or an adzan that starts: their buttons
+// must be in reach. prev and next are the bridge states of two polls (null while the bridge is down).
+export function stayMin(min, prev, next) {
+  const firstId = b => (b && b.pending[0] ? b.pending[0].id : null);
+  const playing = b => Boolean(b && b.prayer && b.prayer.playing);
+  return min && (firstId(next) === null || firstId(next) === firstId(prev)) && !(playing(next) && !playing(prev));
 }
 
 export const sortSessions = list =>
@@ -81,7 +90,7 @@ export function caption(mood, { bridge, batt }, t = ID) {
   const working = bridge ? bridge.sessions.filter(s => s.status === 'working').length : 0;
   if (mood === 'izin') return req ? t('m_izinFrom', req.agent) : t('m_izin');
   if (mood === 'lapar') return t('m_lapar', batt ? batt.pct : '?');
-  if (mood === 'fokus') return t('m_fokus', working);
+  if (mood === 'fokus') return working ? t('m_fokus', working) : t('m_timer');
   const top = topQuota(bridge);
   if (mood === 'pusing' && top && top.pct >= QUOTA_HOT) return t('m_quota', top.agent, Math.max(0, Math.round(100 - top.pct)));
   const key = `m_${mood}`;
@@ -160,3 +169,31 @@ export const picksReady = (sel, questions) => questions.every((_, k) => (sel[k] 
 
 // Picks -> the argument decide.sh takes: "0;1,2" (questions split by ';', options by ',').
 export const pickSpec = sel => sel.map(p => p.join(',')).join(';');
+
+// Hijri date from the Umm al-Qura calendar, offline: { text, month } (month 9 is Ramadan). Kemenag fixes its months
+// by sighting, so its date can differ by a day. null where the engine lacks that calendar (Intl would quietly fall
+// back to the Gregorian one).
+export function hijri(now, lang = 'id') {
+  const fmt = (loc, opts) => new Intl.DateTimeFormat(`${loc}-u-ca-islamic-umalqura`, opts);
+  const full = fmt(lang === 'en' ? 'en' : 'id', { day: 'numeric', month: 'long', year: 'numeric' });
+  if (full.resolvedOptions().calendar !== 'islamic-umalqura') return null;
+  const month = fmt('en', { month: 'numeric' }).formatToParts(now).find(p => p.type === 'month');
+  return { text: full.format(now), month: Number(month && month.value) };
+}
+
+export const IMSAK_MIN = 10; // Kemenag: imsak is 10 minutes before Subuh
+
+// During Ramadan: imsak before dawn, then iftar at Maghrib, then tomorrow's imsak. times and nowMin are minutes of
+// the day; today / tomorrow say whether that day is a fasting day. left is in minutes; null when nothing is due.
+// shortcut: tomorrow's imsak uses today's Subuh, at most a minute off; pass tomorrow's times if that ever matters.
+export function fastCountdown(times, nowMin, today, tomorrow) {
+  const imsak = times.fajr - IMSAK_MIN;
+  if (today && nowMin < imsak) return { kind: 'imsak', at: imsak, left: imsak - nowMin };
+  if (today && nowMin < times.maghrib) return { kind: 'iftar', at: times.maghrib, left: times.maghrib - nowMin };
+  if (tomorrow && nowMin >= times.maghrib) return { kind: 'imsakTomorrow', at: imsak, left: imsak + 1440 - nowMin };
+  return null;
+}
+
+// The next calendar event turns the pill yellow this long before it starts.
+export const EVENT_SOON_MS = 10 * 60_000;
+export const eventSoon = (ev, now) => Boolean(ev && ev.start - now <= EVENT_SOON_MS);

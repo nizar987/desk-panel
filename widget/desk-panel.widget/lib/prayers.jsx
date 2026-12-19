@@ -9,6 +9,10 @@ export function Prayers({ prayer, now, lang, t }) {
   const { next } = prayer;
   const nowMin = L.minuteOfDay(now);
   const nextToday = new Date(next.at).toDateString() === new Date(now).toDateString();
+  // Ramadan: imsak, then iftar, counted down from the same times (the Hijri day by the Umm al-Qura calendar).
+  const isRamadan = at => { const h = L.hijri(at, lang); return Boolean(h && h.month === 9); };
+  const d = new Date(now);
+  const fast = L.fastCountdown(prayer.times, d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60, isRamadan(now), isRamadan(now + 86_400_000));
   return (
     <div className="sec">
       <h2><span>{t('prayers')} · <span title={prayer.auto ? t('locationAuto') : undefined}>{prayer.city}</span></span><span>{t('nextIn', t(next.name), L.dur(next.at - now, t))}</span></h2>
@@ -23,6 +27,12 @@ export function Prayers({ prayer, now, lang, t }) {
           );
         })}
       </div>
+      {fast && (
+        <div className="kv fast">
+          <span>{t(fast.kind)} <b>{L.clock(Math.floor(fast.at), lang)}</b></span>
+          <span className={fast.left <= 15 ? 'warn' : 'mute'}>{t('inDur', L.dur(fast.left * 60_000, t))}</span>
+        </div>
+      )}
       {prayer.auto && prayer.location === 'denied' && <div className="empty note warn">{t('locationDenied')}</div>}
       {prayer.playing && (
         <div className="azan" role="status">

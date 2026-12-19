@@ -42,7 +42,7 @@ const ID = {
   thisMac: 'Mac ini', network: 'Network', offline: 'Offline',
   prev: 'Sebelumnya', play: 'Putar', pause: 'Jeda', next: 'Berikutnya',
   diaHint: 'YouTube di Dia belum terbaca', diaReopen: 'Buka ulang Dia',
-  battery: 'Baterai', charging: 'Di-charge', onBattery: 'Pakai baterai',
+  battery: 'Baterai', charging: 'Di-charge', pluggedIn: 'Tersambung listrik', onBattery: 'Pakai baterai',
   unreadable: 'Data tidak terbaca', loading: 'Memuat…',
   prayers: 'Jadwal salat',
   fajr: 'Subuh', dhuhr: 'Zuhur', asr: 'Asar', maghrib: 'Magrib', isha: 'Isya',
@@ -71,6 +71,16 @@ const ID = {
   otherAccount: 'akun login Claude Code di terminal, bukan akun yang sedang dipakai',
   m_quota: (agent, left) => `Kuota ${agent} tinggal ${left}%`,
   noAdzanFile: 'Belum ada suara adzan. Taruh adzan.mp3 di ~/.desk-panel (dan adzan-subuh.mp3 kalau Subuh mau beda), sementara itu notifikasi berbunyi biasa.',
+  m_timer: 'Fokus dulu, Tawar jaga',
+  imsak: 'Imsak', imsakTomorrow: 'Imsak besok', iftar: 'Buka puasa', inDur: d => `dalam ${d}`,
+  today: 'Hari ini',
+  noEvents: 'Tidak ada agenda 12 jam ke depan',
+  calendarDenied: 'Kalender tidak diizinkan. Izinkan DeskPanelFloat di System Settings › Privacy & Security › Calendars.',
+  focusIdle: (f, b) => `Fokus ${f} · istirahat ${b} menit`,
+  focusOn: d => `Fokus · sisa ${d}`, breakOn: d => `Istirahat · sisa ${d}`,
+  focusStart: 'Mulai fokus',
+  focusPill: m => `Fokus ${m}m`, breakPill: m => `Istirahat ${m}m`,
+  pi_meeting: 'Agenda berikutnya', pi_focus: 'Timer fokus',
 };
 
 const EN = {
@@ -115,7 +125,7 @@ const EN = {
   thisMac: 'This Mac', network: 'Network', offline: 'Offline',
   prev: 'Previous', play: 'Play', pause: 'Pause', next: 'Next',
   diaHint: 'YouTube in Dia is not readable yet', diaReopen: 'Reopen Dia',
-  battery: 'Battery', charging: 'Charging', onBattery: 'On battery',
+  battery: 'Battery', charging: 'Charging', pluggedIn: 'Plugged in', onBattery: 'On battery',
   unreadable: 'Cannot read the data', loading: 'Loading…',
   prayers: 'Prayer times',
   fajr: 'Fajr', dhuhr: 'Dhuhr', asr: 'Asr', maghrib: 'Maghrib', isha: 'Isha',
@@ -144,6 +154,16 @@ const EN = {
   otherAccount: 'the Claude Code terminal sign-in, not the account in use',
   m_quota: (agent, left) => `${agent} has ${left}% of its limit left`,
   noAdzanFile: 'No adhan sound yet. Put adzan.mp3 in ~/.desk-panel (and adzan-subuh.mp3 for a different Fajr adhan); until then the notification just beeps.',
+  m_timer: 'Focus time, Tawar keeps watch',
+  imsak: 'Imsak', imsakTomorrow: 'Imsak tomorrow', iftar: 'Iftar', inDur: d => `in ${d}`,
+  today: 'Today',
+  noEvents: 'Nothing on the calendar for the next 12 hours',
+  calendarDenied: 'The calendar is not allowed. Allow DeskPanelFloat in System Settings › Privacy & Security › Calendars.',
+  focusIdle: (f, b) => `Focus ${f} · break ${b} min`,
+  focusOn: d => `Focus · ${d} left`, breakOn: d => `Break · ${d} left`,
+  focusStart: 'Start focus',
+  focusPill: m => `Focus ${m}m`, breakPill: m => `Break ${m}m`,
+  pi_meeting: 'Next event', pi_focus: 'Focus timer',
 };
 
 export const LANGS = { id: ID, en: EN };

@@ -7,7 +7,7 @@ const path = require('path');
 
 const LANGS = ['id', 'en'];
 // What the minimal pill may show, in the order it shows them. Same list as PILL_ITEMS in the widget's logic.js.
-const PILL_ITEMS = ['status', 'quota', 'prayer', 'music', 'cpu', 'ram', 'disk', 'net', 'batt'];
+const PILL_ITEMS = ['status', 'quota', 'prayer', 'meeting', 'focus', 'music', 'cpu', 'ram', 'disk', 'net', 'batt'];
 const PILL_MAX = 7;
 const PILL_DEFAULT = ['status', 'quota', 'prayer', 'music', 'cpu', 'batt'];
 const DEFAULTS = { lang: 'id', city: 'Jakarta', lat: -6.2088, lon: 106.8456, autoLocation: true, adzan: true, pill: PILL_DEFAULT };
@@ -75,6 +75,10 @@ const TEXT = {
     doneTitle: (agent, project) => `${agent} selesai di ${project}`,
     prayerTitle: name => `Waktunya salat ${name}`,
     fajr: 'Subuh', dhuhr: 'Zuhur', asr: 'Asar', maghrib: 'Magrib', isha: 'Isya',
+    breakTitle: 'Waktunya istirahat',
+    breakBody: min => `Fokus selesai. Istirahat ${min} menit dulu.`,
+    backTitle: 'Istirahat selesai',
+    backBody: 'Mulai fokus lagi dari panel kalau sudah siap.',
   },
   en: {
     noFolder: 'no folder',
@@ -94,6 +98,10 @@ const TEXT = {
     doneTitle: (agent, project) => `${agent} finished in ${project}`,
     prayerTitle: name => `Time for ${name} prayer`,
     fajr: 'Fajr', dhuhr: 'Dhuhr', asr: 'Asr', maghrib: 'Maghrib', isha: 'Isha',
+    breakTitle: 'Time for a break',
+    breakBody: min => `Focus is done. Take ${min} minutes off.`,
+    backTitle: 'Break is over',
+    backBody: 'Start focusing again from the panel when you are ready.',
   },
 };
 
