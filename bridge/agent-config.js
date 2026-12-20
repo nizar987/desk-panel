@@ -3,6 +3,7 @@
 // Claude Code ~/.claude/settings.json, Codex ~/.codex/hooks.json, Gemini CLI ~/.gemini/settings.json.
 // All three use the same { hooks: { Event: [{ matcher, hooks: [{ type, command, timeout }] }] } } shape.
 // CLI: node agent-config.js add|remove <config.json> <desk-hook path> [claude|codex|gemini]
+// A desk-hook.js path (Windows, Linux) is run with node: the command becomes `"node" "desk-hook.js" Event agent`.
 // Claude Code also gets desk-hook as its status line, which carries the usage limits, unless one is already set.
 // Prints the new JSON; install.sh and uninstall.sh show the diff and write it only after the user agrees.
 'use strict';
@@ -43,15 +44,17 @@ function removeHooks(settings, hook) {
   return next;
 }
 
-function addHooks(settings, hook, agent = 'claude') {
+// runner: the program that starts the hook (node for desk-hook.js), or none when the hook runs by itself.
+function addHooks(settings, hook, agent = 'claude', runner = '') {
   const { matcher, events } = AGENTS[agent];
+  const run = runner ? `"${runner}" "${hook}"` : `"${hook}"`;
   const base = removeHooks(settings, hook); // running install twice does not add the hooks twice
   const hooks = { ...(base.hooks || {}) };
   for (const [event, timeout] of Object.entries(events)) {
-    const entry = { ...(TOOL_EVENTS.has(event) ? { matcher } : {}), hooks: [{ type: 'command', command: `"${hook}" ${event} ${agent}`, timeout }] };
+    const entry = { ...(TOOL_EVENTS.has(event) ? { matcher } : {}), hooks: [{ type: 'command', command: `${run} ${event} ${agent}`, timeout }] };
     hooks[event] = [...(hooks[event] || []), entry];
   }
-  const statusLine = agent === 'claude' && !base.statusLine ? { statusLine: { type: 'command', command: `"${hook}" StatusLine claude` } } : {};
+  const statusLine = agent === 'claude' && !base.statusLine ? { statusLine: { type: 'command', command: `${run} StatusLine claude` } } : {};
   return { ...base, hooks, ...statusLine };
 }
 
@@ -62,7 +65,7 @@ if (require.main === module) {
     process.exit(2);
   }
   const settings = JSON.parse(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '{}'); // bad JSON throws: nothing is written
-  process.stdout.write(`${JSON.stringify((mode === 'add' ? addHooks(settings, hook, agent) : removeHooks(settings, hook)), null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify((mode === 'add' ? addHooks(settings, hook, agent, hook.endsWith('.js') ? process.execPath : '') : removeHooks(settings, hook)), null, 2)}\n`);
 }
 
 module.exports = { addHooks, removeHooks, EVENTS, AGENTS };

@@ -332,30 +332,34 @@ test('calendar: the next event from the floating window, checked and clipped', a
   assert.deepEqual((await state()).calendar, { status: 'denied', next: null });
 });
 
-test('desk-hook script passes the decision through curl', async () => {
-  await state();
-  const p = spawn(path.join(ROOT, 'bridge/desk-hook'), ['PermissionRequest'], { env });
-  let out = '';
-  p.stdout.on('data', c => (out += c));
-  p.stdin.end(JSON.stringify(ask('ls')));
-  let st;
-  for (let i = 0; i < 40 && !(st = await state()).pending.length; i++) await sleep(50);
-  const { id } = st.pending[0];
-  await call('POST', '/decide', { id, decision: 'allow' });
-  await new Promise(r => p.on('close', r));
-  assert.equal(JSON.parse(out).hookSpecificOutput.decision.behavior, 'allow');
-  const status = execFileSync(path.join(ROOT, 'bridge/desk-hook'), ['Stop'], { env, input: JSON.stringify(hookEv('Stop')) }).toString();
-  assert.equal(status, '');
-  assert.equal((await state()).sessions[0].status, 'done');
-});
+// desk-hook (bash and curl, the Mac) and desk-hook.js (Node, Windows and Linux) must behave the same.
+const HOOKS = [['desk-hook', [path.join(ROOT, 'bridge/desk-hook')]], ['desk-hook.js', [process.execPath, path.join(ROOT, 'bridge/desk-hook.js')]]];
+for (const [name, [cmd, ...pre]] of HOOKS) {
+  test(`${name} passes the decision through`, async () => {
+    await state();
+    const p = spawn(cmd, [...pre, 'PermissionRequest'], { env });
+    let out = '';
+    p.stdout.on('data', c => (out += c));
+    p.stdin.end(JSON.stringify(ask('ls')));
+    let st;
+    for (let i = 0; i < 40 && !(st = await state()).pending.length; i++) await sleep(50);
+    const { id } = st.pending[0];
+    await call('POST', '/decide', { id, decision: 'allow' });
+    await new Promise(r => p.on('close', r));
+    assert.equal(JSON.parse(out).hookSpecificOutput.decision.behavior, 'allow');
+    const status = execFileSync(cmd, [...pre, 'Stop'], { env, input: JSON.stringify(hookEv('Stop')) }).toString();
+    assert.equal(status, '');
+    assert.equal((await state()).sessions[0].status, 'done');
+  });
 
-test('desk-hook exits cleanly when the bridge is down', () => {
-  const t0 = Date.now();
-  const out = execFileSync(path.join(ROOT, 'bridge/desk-hook'), ['PermissionRequest'],
-    { env: { ...env, DESK_PANEL_PORT: '1' }, input: JSON.stringify(ask('ls')) }).toString();
-  assert.equal(out, '');
-  assert.ok(Date.now() - t0 < 1500);
-});
+  test(`${name} exits cleanly when the bridge is down`, () => {
+    const t0 = Date.now();
+    const out = execFileSync(cmd, [...pre, 'PermissionRequest'],
+      { env: { ...env, DESK_PANEL_PORT: '1' }, input: JSON.stringify(ask('ls')) }).toString();
+    assert.equal(out, '');
+    assert.ok(Date.now() - t0 < 1500);
+  });
+}
 
 test('every decision is logged', () => {
   const log = fs.readFileSync(path.join(DIR, 'decisions.log'), 'utf8').trim().split('\n').map(JSON.parse);

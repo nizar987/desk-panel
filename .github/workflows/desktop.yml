@@ -1,0 +1,32 @@
+# Builds the Windows and Linux app and runs the tests: neither can be fully built on the Mac.
+name: desktop
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev
+      - run: node --test --test-timeout=20000 tests/agent-config.test.mjs tests/desktop-commands.test.mjs tests/bridge-desktop.test.mjs
+      - working-directory: desktop
+        run: npm ci && npm run tauri build
+      - working-directory: desktop/src-tauri
+        run: cargo test && cargo clippy -- -D warnings
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desk-panel-${{ runner.os }}
+          path: desktop/src-tauri/target/release/bundle/
