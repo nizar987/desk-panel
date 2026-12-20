@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The panel window: its own commands, showing itself and hearing when it loses focus.",
+  "windows": ["main"],
+  "permissions": ["core:default", "core:window:allow-show"]
+}

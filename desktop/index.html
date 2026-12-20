@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Desk panel</title>
+  <style>
+    html, body { margin: 0; background: transparent; overflow: hidden; }
+    /* The panel at the window's top left; the window is resized to it, so nothing else shows. */
+    #desk-panel-widget-index-jsx > .dp { position: absolute; top: 0; left: 0; }
+    #desk-panel-widget-index-jsx .panel { max-height: var(--dp-max) !important; box-shadow: none !important; }
+    /* The widget's font stacks name only Apple fonts: add the system fonts of Windows and Linux. */
+    #desk-panel-widget-index-jsx .dp :not(pre):not(pre *) {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Ubuntu, Cantarell, "Noto Sans", sans-serif !important;
+    }
+    #desk-panel-widget-index-jsx .dp pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace !important; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
+</html>

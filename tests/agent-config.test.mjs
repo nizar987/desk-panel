@@ -52,3 +52,12 @@ test('claude gets desk-hook as its status line, unless it already has one; remov
   assert.deepEqual(cfg.removeHooks(cfg.addHooks(mine, HOOK), HOOK), mine);
   assert.equal(cfg.addHooks({}, HOOK, 'codex').statusLine, undefined);
 });
+
+test('desk-hook.js runs with node, and remove still finds it', () => {
+  const js = 'C:/Users/x/.desk-panel/desk-hook.js';
+  const node = 'C:/Program Files/nodejs/node.exe';
+  const out = cfg.addHooks(existing, js, 'claude', node);
+  assert.equal(out.hooks.Stop[0].hooks[0].command, `"${node}" "${js}" Stop claude`);
+  assert.equal(out.statusLine.command, `"${node}" "${js}" StatusLine claude`);
+  assert.equal(JSON.stringify(cfg.removeHooks(out, js)), JSON.stringify(existing));
+});

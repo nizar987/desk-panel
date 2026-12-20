@@ -34,6 +34,7 @@ const CODEX_SESSIONS = path.join(process.env.CODEX_HOME || path.join(os.homedir(
 const CODEX_EVERY_MS = 30_000;
 const USAGE_EVERY_MS = 5 * 60_000;
 const SECURITY = process.env.DESK_PANEL_SECURITY || '/usr/bin/security'; // tests put a stand-in here
+const CLAUDE_HOME = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const USAGE_URL = process.env.DESK_PANEL_USAGE_URL || 'https://api.anthropic.com/api/oauth/usage';
 // The sign-in token only ever goes to Anthropic (or a local test server).
 if (!['https://api.anthropic.com', 'http://127.0.0.1'].some(o => USAGE_URL.startsWith(`${o}/`) || USAGE_URL.startsWith(`${o}:`))) {
@@ -46,7 +47,11 @@ const ALIASES = { BeforeAgent: 'UserPromptSubmit', BeforeTool: 'PreToolUse', Aft
 const TTY = /^ttys\d{1,4}$/;
 const APP_ID = /^[A-Za-z0-9.-]{1,80}$/; // macOS bundle id of the terminal app
 const ACCOUNT_ID = /^[0-9a-f-]{36}$/i;
-const PLAYER = process.env.DESK_PANEL_PLAYER || 'afplay'; // plays the adzan file
+const MAC = (process.env.DESK_PANEL_PLATFORM || process.platform) === 'darwin'; // tests try the other platforms
+// Plays the adzan file. Off the Mac there is none to count on: the desktop app's window plays it (prayer.sound).
+const PLAYER = process.env.DESK_PANEL_PLAYER || (MAC ? 'afplay' : '');
+const ADZAN_MAX_MS = 15 * 60_000; // a window-played adzan that never reports its end is stopped after this
+const MAX_NOTICES = 10;
 const FOCUS_MS = Number(process.env.DESK_PANEL_FOCUS_MS) || 25 * 60_000; // focus timer: work, then a break
 const BREAK_MS = Number(process.env.DESK_PANEL_BREAK_MS) || 5 * 60_000;
 const CALENDAR_STALE_MS = 5 * 60_000; // the floating window sends the next event every minute
@@ -64,7 +69,9 @@ let lastAlive = 0; // last word from the floating window that it shows the panel
 let lastDoneAt = 0;
 const settings = store(DIR);
 const t = (...a) => text(settings.load().lang)(...a);
-let adzan = null; // { name, child } while an adzan plays
+let adzan = null; // { name, child, file, at } while an adzan plays; child is null when the desktop app plays it
+let notices = []; // off the Mac: { id, title, msg } for the desktop app to show as notifications
+let noticeId = 0;
 let lastAdzanKey = '';
 let locationStatus = 'waiting'; // last word from the floating window: 'waiting' | 'ok' | 'denied' | 'unavailable'
 let claudeQuota = []; // windows from the last status line call
@@ -131,7 +138,8 @@ function lastReply(ev) {
   const direct = ev.last_assistant_message || ev.prompt_response;
   if (typeof direct === 'string' && direct.trim()) return direct;
   const file = typeof ev.transcript_path === 'string' ? path.resolve(ev.transcript_path) : '';
-  if (!file.startsWith(os.homedir() + path.sep) || !file.endsWith('.jsonl')) return '';
+  const rel = file && path.relative(os.homedir(), file); // relative() ignores case on Windows, as its paths do
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || !file.endsWith('.jsonl')) return '';
   let fd;
   try {
     fd = fs.openSync(file, 'r');
@@ -195,9 +203,13 @@ function log(r, decision, reason) {
 }
 
 // macOS notification, silent when sound is null. Text goes in as argv, never into the script, so agent output
-// cannot inject AppleScript.
+// cannot inject AppleScript. On Windows and Linux the desktop app shows it, from the notices in /state.
 function alert(title, msg, sound) {
   if (!NOTIFY) return;
+  if (!MAC) {
+    notices = [...notices.slice(1 - MAX_NOTICES), { id: ++noticeId, title, msg }];
+    return;
+  }
   const show = `display notification (item 2 of argv) with title (item 1 of argv)${sound ? ' sound name (item 3 of argv)' : ''}`;
   execFile('osascript', ['-e', 'on run argv', '-e', show, '-e', 'end run', title, msg, sound || ''],
     err => err && console.error('notify failed:', err.message));
@@ -298,7 +310,7 @@ function adzanFile(name) {
 
 function stopAdzan() {
   if (!adzan) return false;
-  adzan.child.kill();
+  if (adzan.child) adzan.child.kill();
   adzan = null;
   return true;
 }
@@ -307,6 +319,10 @@ function playAdzan(name) {
   const file = adzanFile(name);
   if (!file) return false;
   stopAdzan();
+  if (!PLAYER) {
+    adzan = { name, child: null, file: path.basename(file), at: Date.now() };
+    return true;
+  }
   const child = execFile(PLAYER, [file], err => {
     if (err && !err.killed) console.error('adzan failed:', err.message);
     if (adzan && adzan.child === child) adzan = null;
@@ -340,6 +356,7 @@ function prayerState(now) {
     hasFile: Boolean(adzanFile('dhuhr')),
     hasSubuhFile: fs.existsSync(path.join(DIR, 'adzan-subuh.mp3')),
     playing: adzan ? adzan.name : null,
+    sound: adzan && !adzan.child ? { file: adzan.file, at: adzan.at } : null, // for the desktop app to play
   };
 }
 
@@ -359,25 +376,30 @@ function signedInAccount() {
   }
 }
 
+// The Claude Code sign-in: the Keychain on the Mac, the credentials file Claude Code writes on Windows and Linux.
+function claudeSecret(done) {
+  if (!MAC) return fs.readFile(path.join(CLAUDE_HOME, '.credentials.json'), 'utf8', done);
+  execFile(SECURITY, ['find-generic-password', '-s', 'Claude Code-credentials', '-a', os.userInfo().username, '-w'], { timeout: 10_000 }, done);
+}
+
 function readUsage() {
   usageAccount = signedInAccount();
-  execFile(SECURITY, ['find-generic-password', '-s', 'Claude Code-credentials', '-a', os.userInfo().username, '-w'],
-    { timeout: 10_000 }, async (err, stdout) => {
-      if (err) return console.error('usage: no Claude Code sign-in in the Keychain');
-      const token = accessTokenOf(String(stdout).trim(), Date.now());
-      if (!token) return console.error('usage: the Claude Code token is missing or expired; Claude Code renews it on its next request');
-      try {
-        const r = await fetch(USAGE_URL, {
-          headers: { Authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': 'desk-panel' },
-          signal: AbortSignal.timeout(10_000),
-        });
-        if (!r.ok) return console.error(`usage: HTTP ${r.status}`);
-        const windows = usageWindows(await r.json());
-        if (windows.length) claudeQuota = windows;
-      } catch (e) {
-        console.error('usage failed:', e.message);
-      }
-    });
+  claudeSecret(async (err, stdout) => {
+    if (err) return console.error('usage: no Claude Code sign-in found');
+    const token = accessTokenOf(String(stdout).trim(), Date.now());
+    if (!token) return console.error('usage: the Claude Code token is missing or expired; Claude Code renews it on its next request');
+    try {
+      const r = await fetch(USAGE_URL, {
+        headers: { Authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': 'desk-panel' },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!r.ok) return console.error(`usage: HTTP ${r.status}`);
+      const windows = usageWindows(await r.json());
+      if (windows.length) claudeQuota = windows;
+    } catch (e) {
+      console.error('usage failed:', e.message);
+    }
+  });
 }
 
 // Focus ends in a break with a notification; the break ends the timer, and the next focus starts from the panel.
@@ -409,6 +431,7 @@ function eventOf(v) {
 function sweep() {
   const now = Date.now();
   announcePrayers(now);
+  if (adzan && !adzan.child && now - adzan.at > ADZAN_MAX_MS) stopAdzan();
   tickFocus(now);
   if (!panelSeen(now)) [...pending.keys()].forEach(id => finish(id, 'terminal', 'panel tidak aktif'));
   [...pending.values()].filter(r => now - r.notifiedAt >= RENOTIFY_MS).forEach(notify);
@@ -428,7 +451,7 @@ function state() {
   const quota = [claude, { agent: 'Codex', windows: current(codexQuota, now), account: '', active: true }].filter(q => q.windows.length);
   const timer = focus && { ...focus, length: focus.phase === 'focus' ? FOCUS_MS : BREAK_MS };
   return { now, lastDoneAt, lang, pill, sessions: [...sessions.values()], pending: list, prayer: prayerState(now), quota,
-    focus: timer, focusPlan: [FOCUS_MS, BREAK_MS], calendar: calendarState(now) };
+    focus: timer, focusPlan: [FOCUS_MS, BREAK_MS], calendar: calendarState(now), notices };
 }
 
 function readJson(req) {

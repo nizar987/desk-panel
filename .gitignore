@@ -3,3 +3,6 @@
 floater/desk-panel-float
 node_modules/
 *.mp3
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
