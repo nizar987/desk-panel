@@ -20,6 +20,7 @@ fs.mkdirSync(path.join(DIR, '.claude'));
 fs.writeFileSync(path.join(DIR, '.claude', '.credentials.json'),
   JSON.stringify({ claudeAiOauth: { accessToken: 'file-tok', expiresAt: Date.now() + 3600e3 } }));
 const env = { ...process.env, DESK_PANEL_DIR: DIR, DESK_PANEL_PORT: String(PORT), DESK_PANEL_PLATFORM: 'linux', HOME: DIR,
+  USERPROFILE: DIR, // os.homedir() reads this on Windows, HOME elsewhere
   CLAUDE_CONFIG_DIR: '', DESK_PANEL_FOCUS_MS: '300', DESK_PANEL_BREAK_MS: '60000',
   DESK_PANEL_USAGE_URL: `http://127.0.0.1:${USAGE_PORT}/api/oauth/usage` };
 delete env.DESK_PANEL_PLAYER;
