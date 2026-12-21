@@ -141,7 +141,10 @@ function createCi({ env = process.env, fetchImpl = fetch, findGhToken = null } =
   const gitlabApi = host => apiBase(env.DESK_PANEL_GITLAB_API, `https://${host}`);
   const cache = new Map(); // url -> { etag, body }: an unchanged answer (304) does not count against GitHub's rate limit
   let gh = { token: null, at: 0 };
-  let mine = { targets: [], at: 0, key: '', denied: new Set() }; // denied: own repos the token may not read
+  // lists: [GitHub, GitLab] as last read; denied: own repos the token may not read
+  let mine = { lists: [[], []], targets: [], at: 0, key: '', denied: new Set() };
+  let seen = new Map(); // run id -> status at the last refresh, every run read (not only the rows shown)
+  let done = []; // runs that were going at the last refresh and have finished now
   let auth = { github: '', gitlab: '' }; // where the last refresh got each token: 'settings', 'env', 'gh' or ''
 
   async function get(url, headers) {
@@ -200,8 +203,8 @@ function createCi({ env = process.env, fetchImpl = fetch, findGhToken = null } =
     }));
   }
 
-  // The user's own repos pushed to in the last six months, each on its default branch. A failed read keeps the last list
-  // and is tried again at the next refresh.
+  // The user's own repos pushed to in the last six months, each on its default branch. A provider whose list fails keeps
+  // its last list, without holding back the other's, and is tried again at the next refresh.
   async function myRepos(now, ghTok, glTok, s) {
     const glHost = s.gitlabHost || 'gitlab.com';
     const key = [ghTok, glTok, glHost].join(' '); // a token saved or changed in Settings reads the list again at once
@@ -215,8 +218,14 @@ function createCi({ env = process.env, fetchImpl = fetch, findGhToken = null } =
       glTok && get(`${gitlabApi(glHost)}/api/v4/projects?membership=true&archived=false&order_by=last_activity_at&last_activity_after=${day}&per_page=100`, { 'PRIVATE-TOKEN': glTok })
         .then(b => (Array.isArray(b) ? b : []).map(p => p && targetOf(`https://${glHost}/${p.path_with_namespace}`, p.default_branch, s.gitlabHost))),
     ].map(p => Promise.resolve(p || []).catch(e => { console.error(`ci: repo list: ${e.message}`); return null; })));
-    if (lists.includes(null)) return mine.targets;
-    mine = { targets: lists.flat().filter(Boolean).slice(0, MAX_REPOS).map(t => ({ ...t, mine: true })), at: now, key, denied: new Set() };
+    const failed = lists.includes(null);
+    const kept = lists.map((l, i) => l || mine.lists[i]);
+    mine = {
+      lists: kept,
+      targets: kept.flat().filter(Boolean).slice(0, MAX_REPOS).map(t => ({ ...t, mine: true })),
+      // after a failure: at and key stay, so the next refresh reads the lists again
+      at: failed ? mine.at : now, key: failed ? mine.key : key, denied: failed ? mine.denied : new Set(),
+    };
     return mine.targets;
   }
 
@@ -261,36 +270,45 @@ function createCi({ env = process.env, fetchImpl = fetch, findGhToken = null } =
     ].filter(Boolean);
     const targets = [...new Map(all.map(t => [`${t.provider} ${t.host} ${t.path} ${t.branch}`, t])).values()]
       .filter(t => !(t.mine && mine.denied.has(`${t.host} ${t.path}`)));
-    if (!targets.length) return null;
+    if (!targets.length) {
+      seen = new Map();
+      done = [];
+      return null;
+    }
     let missing = 0;
     let failed = 0;
+    // Per target: [every run read, the rows shown]. Notifications go by every run, so a run hidden behind its repo's
+    // worst row still counts.
     const found = await Promise.all(targets.map(async t => {
       const token = t.provider === 'GitHub' ? ghTok : glTok;
-      if (!token) { missing++; return []; }
+      if (!token) { missing++; return [[], []]; }
       try {
         const runs = await (t.provider === 'GitHub' ? github(t, token) : gitlab(t, token));
-        return t.mine ? runs.sort(byOrder).slice(0, 1) : runs; // one row per own repo: its worst workflow
+        return [runs, t.mine ? [...runs].sort(byOrder).slice(0, 1) : runs]; // one row per own repo: its worst workflow
       } catch (e) {
         // An own repo the token may not read (a fine-grained token limited to some projects): left out until the list is
         // read again, and not an error.
         if (t.mine && (e.status === 403 || e.status === 404)) {
           mine.denied.add(`${t.host} ${t.path}`);
-          return [];
+          return [[], []];
         }
         failed++;
         if (e.status === 401 && t.provider === 'GitHub') gh = { token: null, at: 0 }; // gh may have a new one by now
         console.error(`ci: ${t.provider} ${t.path}: ${e.message}`);
-        return [];
+        return [[], []];
       }
     }));
-    const runs = found.flat()
+    const every = found.flatMap(([all]) => all);
+    done = finished(seen, every);
+    seen = new Map(every.map(r => [r.id, r.status]));
+    const runs = found.flatMap(([, shown]) => shown)
       .filter(r => r.status === 'running' || r.status === 'queued' || now - r.updatedAt < RECENT_MS)
       .sort(byOrder).slice(0, MAX_RUNS); // worst first before the cut, so no failure is dropped
     const status = runs.length || (!missing && !failed) ? 'ok' : missing === targets.length ? 'no-token' : 'error';
     return { status, runs };
   }
 
-  return { refresh, auth: () => auth };
+  return { refresh, auth: () => auth, done: () => done };
 }
 
 // Runs that were running or queued at the last read and have finished now: what deserves a notification.

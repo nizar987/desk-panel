@@ -12,7 +12,7 @@ const { execFile } = require('child_process');
 const { LANGS, TOKEN: API_TOKEN, gitlabHostOf, inRange, pillList, shown, store, text } = require('./settings.js');
 const { NAMES, schedule, nextPrayer, duePrayer } = require('./prayer.js');
 const { claudeWindows, usageWindows, accessTokenOf, codexReader, current } = require('./quota.js');
-const { createCi, finished: ciFinished } = require('./ci.js');
+const { createCi } = require('./ci.js');
 
 const DIR = process.env.DESK_PANEL_DIR || path.join(os.homedir(), '.desk-panel');
 const PORT = Number(process.env.DESK_PANEL_PORT) || 47821;
@@ -89,7 +89,6 @@ const ciReader = createCi();
 let ci = null; // { status, runs } from the last read, or null when no open session is in a GitHub or GitLab repo
 let ciAt = 0;
 let ciBusy = false;
-let ciSeen = new Map(); // run id -> status at the last read, to notify when a run finishes
 
 const oneLine = s => String(s).replace(/\s+/g, ' ').trim().slice(0, 80);
 const projectOf = cwd => path.basename(String(cwd || '')) || t('noFolder');
@@ -419,9 +418,7 @@ function readCi(now) {
   const cwds = [...new Set([...sessions.values()].map(s => s.cwd).filter(Boolean))];
   ciReader.refresh(cwds, settings.load(), now)
     .then(next => {
-      const runs = next ? next.runs : [];
-      ciFinished(ciSeen, runs).forEach(r => alert(t(r.status === 'failed' ? 'ciFailedTitle' : 'ciPassedTitle', r.repo), `${r.name} · ${r.branch}`, r.status === 'failed' ? 'Basso' : 'Glass'));
-      ciSeen = new Map(runs.map(r => [r.id, r.status]));
+      ciReader.done().forEach(r => alert(t(r.status === 'failed' ? 'ciFailedTitle' : 'ciPassedTitle', r.repo), `${r.name} · ${r.branch}`, r.status === 'failed' ? 'Basso' : 'Glass'));
       ci = next;
     })
     .catch(e => console.error('ci failed:', e.message))
