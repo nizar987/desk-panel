@@ -23,8 +23,15 @@ function decide([id, decision, picks]) {
   return { path: 'decide', body: { id, decision: 'answer', answers } };
 }
 
-function settings([what, arg = '']) {
+const TOKEN = /^[A-Za-z0-9_.+=:\/-]{8,512}$/; // same as bridge/settings.js
+const HOSTNAME = /^[a-z0-9.-]{1,253}(:[0-9]{1,5})?$/;
+
+function settings([what, arg = '', value = '']) {
   const key = `${what} ${arg}`;
+  if (what === 'token' && (arg === 'github' || arg === 'gitlab') && (value === 'clear' || TOKEN.test(value))) {
+    return { path: 'settings', body: { [`${arg}Token`]: value === 'clear' ? '' : value } };
+  }
+  if (what === 'gitlabhost' && (arg === 'clear' || HOSTNAME.test(arg))) return { path: 'settings', body: { gitlabHost: arg === 'clear' ? '' : arg } };
   if (what === 'pill') return PILL.test(arg) ? { path: 'settings', body: { pill: arg ? arg.split(',') : [] } } : null;
   if (key === 'lang id' || key === 'lang en') return { path: 'settings', body: { lang: arg } };
   if (key === 'adzan on' || key === 'adzan off') return { path: 'settings', body: { adzan: arg === 'on' } };

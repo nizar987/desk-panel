@@ -17,7 +17,8 @@ fs.writeFileSync(path.join(DIR, 'token'), TOKEN, { mode: 0o600 });
 const USAGE_PORT = PORT + 100;
 const env = { ...process.env, DESK_PANEL_DIR: DIR, DESK_PANEL_PORT: String(PORT), DESK_PANEL_NOTIFY: '0', DESK_PANEL_IDLE_MS: '1500', HOME: DIR, DESK_PANEL_FOCUS_MS: '500', DESK_PANEL_BREAK_MS: '2500',
   DESK_PANEL_PLAYER: path.join(DIR, 'player.sh'), DESK_PANEL_SECURITY: path.join(DIR, 'security.sh'),
-  DESK_PANEL_USAGE_URL: `http://127.0.0.1:${USAGE_PORT}/api/oauth/usage` };
+  DESK_PANEL_USAGE_URL: `http://127.0.0.1:${USAGE_PORT}/api/oauth/usage`,
+  GH_TOKEN: '', GITHUB_TOKEN: '', GITLAB_TOKEN: '', DESK_PANEL_GITHUB_API: 'http://127.0.0.1:9' }; // CI never reaches GitHub here
 fs.writeFileSync(path.join(DIR, 'security.sh'), `#!/bin/sh\necho "$@" > "${path.join(DIR, 'security-args')}"\n`
   + `echo '{"claudeAiOauth":{"accessToken":"tok-123","expiresAt":${Date.now() + 3600e3}}}'\n`, { mode: 0o755 });
 // The Keychain sign-in belongs to this account (Claude Code writes it to ~/.claude.json on login).
@@ -76,11 +77,11 @@ test('rejects missing token, wrong token and any Origin header', async () => {
 
 test('status events build the session list', async () => {
   await call('POST', '/hook', hookEv('UserPromptSubmit'));
-  await call('POST', '/hook', hookEv('PreToolUse', { tool_name: 'Edit', tool_input: { file_path: '/a/PRD.md' } }));
+  await call('POST', '/hook', hookEv('PreToolUse', { tool_name: 'Edit', tool_input: { file_path: '/a/notes.md' } }));
   const s = (await state()).sessions[0];
   assert.equal(s.project, 'desk-panel');
   assert.equal(s.status, 'working');
-  assert.equal(s.activity, 'Edit PRD.md');
+  assert.equal(s.activity, 'Edit notes.md');
 });
 
 test('session start records the terminal tab; unsafe values are dropped', async () => {
@@ -383,6 +384,25 @@ test('language setting changes the bridge texts and is saved to settings.json', 
   assert.equal((fs.statSync(path.join(DIR, 'settings.json')).mode & 0o777).toString(8), '600');
   await call('POST', '/settings', { lang: 'id' });
   await call('POST', '/hook', hookEv('SessionEnd', { session_id: 'l1' }));
+});
+
+test('CI tokens from the Settings tab: checked, saved, never sent back', async () => {
+  assert.deepEqual((await state()).ciSetup, { github: '', gitlab: '', gitlabHost: '' });
+  assert.equal((await call('POST', '/settings', { githubToken: 'short' })).status, 400);
+  assert.equal((await call('POST', '/settings', { gitlabToken: 'glpat-"x' })).status, 400);
+  assert.equal((await call('POST', '/settings', { gitlabHost: 'Evil/Host' })).status, 400);
+  const res = await call('POST', '/settings', { githubToken: 'ghp_secret1234', gitlabToken: 'glpat-secret1234', gitlabHost: 'git.acme.io' });
+  assert.equal(res.status, 200);
+  assert.ok(!res.text.includes('secret1234'), 'the answer leaves the tokens out');
+  const st = await state();
+  assert.deepEqual(st.ciSetup, { github: 'settings', gitlab: 'settings', gitlabHost: 'git.acme.io' });
+  assert.ok(!JSON.stringify(st).includes('secret1234'), '/state never carries a token');
+  const saved = JSON.parse(fs.readFileSync(path.join(DIR, 'settings.json'), 'utf8'));
+  assert.equal(saved.githubToken, 'ghp_secret1234');
+  assert.equal((await call('POST', '/settings', { gitlabHost: 'https://GitLab.Example.com/' })).status, 200);
+  assert.equal((await state()).ciSetup.gitlabHost, 'gitlab.example.com', 'a pasted link is kept as its host');
+  assert.equal((await call('POST', '/settings', { githubToken: '', gitlabToken: '', gitlabHost: '' })).status, 200);
+  assert.deepEqual((await state()).ciSetup, { github: '', gitlab: '', gitlabHost: '' });
 });
 
 test('the minimal pill items: known ones only, each once, at most 7, saved in a fixed order', async () => {

@@ -21,6 +21,20 @@ let panelHalfWidth: CGFloat = 170 // half of the 340 px panel
 
 final class FloatPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+
+    // The app has no Edit menu (no Dock icon, no menu bar), so ⌘V and friends would do nothing in the token fields.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let edits: [String: Selector] = [
+            "v": #selector(NSText.paste(_:)), "c": #selector(NSText.copy(_:)),
+            "x": #selector(NSText.cut(_:)), "a": #selector(NSText.selectAll(_:)),
+        ]
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           let action = edits[event.charactersIgnoringModifiers ?? ""],
+           NSApp.sendAction(action, to: nil, from: self) {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 @MainActor

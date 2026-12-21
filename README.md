@@ -1,8 +1,8 @@
-# Desk panel (MVP)
+# Desk panel
 
-A panel at the top center of your screen on Mac, Windows, and Linux. It shows the time, Tawar the bread cat, your Claude Code sessions, permission cards, and your computer's stats. On the Mac it is an [Übersicht](https://tracesof.net/uebersicht/) widget. The design is in [PRD.md](PRD.md), and a preview is in [preview/index.html](preview/index.html).
+A panel at the top center of your screen on Mac, Windows, and Linux. It shows the time, Tawar the bread cat, your Claude Code sessions, permission cards, and your computer's stats. On the Mac it is an [Übersicht](https://tracesof.net/uebersicht/) widget. A preview is in [preview/index.html](preview/index.html).
 
-It covers stages 1 to 4 of the PRD: the base panel, Claude Code, Codex CLI, and Gemini CLI. Permission requests from Claude Code and Codex can be answered from the panel. Gemini CLI is only monitored, because its hooks cannot answer a permission prompt; you still answer those in the terminal.
+It works with Claude Code, Codex CLI, and Gemini CLI. Permission requests from Claude Code and Codex can be answered from the panel. Gemini CLI is only monitored, because its hooks cannot answer a permission prompt; you still answer those in the terminal.
 
 <p align="center">
   <a href="docs/media/desk-panel-promo.mp4"><img src="docs/media/video.jpg" width="240" alt="Still from the desk panel demo video"></a>
@@ -88,6 +88,50 @@ The **This Mac** section shows the song from Music or Spotify, or the YouTube vi
 - YouTube is read from an open tab in Chrome, Arc, Brave, Dia, or Safari, including a video in the miniplayer. Firefox is not supported yet.
 - The browser must allow JavaScript from Apple Events. In Chrome and Brave: **View › Developer › Allow JavaScript from Apple Events**. In Safari: turn on the Develop menu in Settings › Advanced, then **Develop › Allow JavaScript from Apple Events**. Dia only allows it when opened with a special flag, so `install.sh` creates `~/Applications/Dia Panel.app`: open Dia through that app (if Dia is already open, it offers to reopen it). Without this permission YouTube does not show up, and the reason is logged in `$TMPDIR/desk-panel/media-<browser>.err`.
 - On first run, macOS asks whether Übersicht may control that browser. Choose OK.
+
+### CI from GitHub and GitLab
+
+The **CI** section shows the GitHub Actions runs and GitLab pipelines of your projects. Failed runs come first and list their jobs. Running ones come next, in blue with a turning ring, and passed ones come last. When a run you saw going finishes, you get a notification. The minimal pill can show CI too: pick **CI** under **AI agents** in Settings.
+
+**Which repos are read**
+
+- **Your own repos:** every repo you own or collaborate on that was pushed to in the last six months. Each is read on its default branch and gets one row, showing its worst workflow. Archived repos are skipped. The list is read again every 30 minutes, and at most the 40 most recently pushed repos are followed. Repos you only see as an organization member are not included; add those to `ciRepos`.
+- **The repos your AI sessions work in:** read on the branch each one has checked out, with one row per workflow. The repo and branch come from the session folder's `.git` files, so `git` does not need to be on the bridge's path.
+- **Anything listed in `ciRepos`** in `~/.desk-panel/settings.json`.
+
+Only `github.com`, `gitlab.com`, and the GitLab host you set are read. A repo with no GitHub Actions workflows or GitLab pipelines gets no row.
+
+**Connect GitHub.** Either way works:
+
+- **With the GitHub CLI:** install the [GitHub CLI](https://cli.github.com) and run `gh auth login`. The bridge asks `gh` for its token by itself, and also looks for `gh` in `/opt/homebrew/bin` and `/usr/local/bin`. The scopes `gh` asks for by default can read both public and private repos.
+- **With a token:** create a token on GitHub under Settings › Developer settings › Personal access tokens. A classic token needs the `repo` scope; a fine-grained one needs read access to Actions and Metadata on the repos you want. Then open the panel's **Settings** tab, paste it under **Connect CI › GitHub token**, and press **Save**.
+
+**Connect GitLab:** first create a token.
+
+- **GitLab 19 and later:** open your avatar › **Edit profile** › **Access** › **Personal access tokens**, then choose **Generate token** › **Fine-grained token**. Under **Group and project access**, pick the projects to follow. Then, in **Resource and permission selector**:
+  1. On the **Group and project** tab, open **CI/CD** with its arrow (don't tick the whole group), tick **Pipeline**, and give it **Read**. This covers pipelines and their jobs.
+  2. On the **User** tab, open **Projects**, tick **Project**, and give it **Read**. This lets the panel list your projects.
+
+  Nothing else is needed.
+- **Older GitLab:** create a personal access token with the `read_api` scope (**Preferences** › **Access tokens**).
+
+Then paste it under **Connect CI › GitLab token** in the **Settings** tab. For a self-hosted GitLab, also fill in **GitLab host**: paste its link, such as `https://gitlab.example.com`, or `https://gitlab.example.com:8443` when it runs on its own port. Only the host and port are kept, and the API is always called over HTTPS. Your GitLab projects with activity in the last six months are then followed, like your GitHub repos.
+
+CI shows up within a minute of saving. A saved token shows as **Saved** with a **Remove** button; the panel never shows the token again. A token from Settings is used before `GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, and `gh`. Those variables still work, but on a Mac the bridge runs as a LaunchAgent and does not see variables exported in your shell.
+
+**Follow other repos**
+
+List them as `ciRepos`, optionally with a branch after `#`:
+
+```json
+{
+  "ciRepos": ["https://github.com/some-org/api", "gitlab.com/group/project#main"]
+}
+```
+
+**If the section says it is not connected**, the bridge found repos to follow but no token for them. Add a token in the Settings tab, or run `gh auth status` to check the GitHub CLI. On a Mac the bridge's log is at `~/.desk-panel/bridge.log`.
+
+CI is read once a minute while the panel is open. An unchanged answer from GitHub does not count against its rate limit. Finished runs older than six months are left out. Tokens are saved in `~/.desk-panel/settings.json` (readable only by you), are only sent to their own API host, and are never logged or shown in the panel. Nothing here can start, stop, or re-run a job.
 
 ## How it works
 
@@ -236,7 +280,7 @@ Removes the LaunchAgent, the desk panel hooks in the Claude, Codex, and Gemini c
 ## Not yet tested on a real Mac
 
 - The widget inside Übersicht. The code has been rendered with React in a browser, but not in Übersicht itself.
-- The hooks in real Claude Code. The `PermissionRequest` decision format follows the documentation, and it still needs checking whether the terminal prompt is held while the panel waits (PRD stage 0).
+- The hooks in real Claude Code. The `PermissionRequest` decision format follows the documentation, and it still needs checking whether the terminal prompt is held while the panel waits.
 - The notch variant (`NOTCH = true`) on a real screen.
 - The Codex and Gemini hooks in the real CLIs. The Codex `PermissionRequest` format follows its official documentation.
 - YouTube controls in each browser. The scripts compile for Chrome, Arc, Brave, Dia, and Safari, but have not played a real video yet.
