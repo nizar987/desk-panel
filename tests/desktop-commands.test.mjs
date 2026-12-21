@@ -32,6 +32,13 @@ test('settings: every action settings.sh knows, nothing else', () => {
   assert.equal(s('lang fr'), null);
   assert.equal(s('pill a,b,c,d,e,f,g,h'), null); // more than 7
   assert.equal(s('pill CPU'), null);
+  assert.deepEqual(s('token github gho_abc12345'), { bridge: { path: 'settings', body: { githubToken: 'gho_abc12345' } } });
+  assert.deepEqual(s('token gitlab clear'), { bridge: { path: 'settings', body: { gitlabToken: '' } } });
+  assert.deepEqual(s('gitlabhost git.acme.io'), { bridge: { path: 'settings', body: { gitlabHost: 'git.acme.io' } } });
+  assert.equal(s('token github short'), null);
+  assert.equal(s('token bitbucket gho_abc12345'), null);
+  assert.deepEqual(s('gitlabhost git.acme.io:8443'), { bridge: { path: 'settings', body: { gitlabHost: 'git.acme.io:8443' } } });
+  assert.equal(s('gitlabhost Evil/Host'), null);
 });
 
 test('media goes to the app; Mac-only commands do nothing', () => {

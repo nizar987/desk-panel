@@ -7,7 +7,7 @@ const ID = tr('id');
 // What the minimal pill may show, by category, in the order it shows them. Agents and daily go on the pill's
 // top line, the Mac's numbers on the line below. Same items as PILL_ITEMS in bridge/settings.js.
 export const PILL_GROUPS = [
-  ['agent', ['status', 'quota']],
+  ['agent', ['status', 'quota', 'ci']],
   ['daily', ['prayer', 'meeting', 'focus', 'music']],
   ['mac', ['cpu', 'ram', 'disk', 'net', 'batt']],
 ];
@@ -41,6 +41,30 @@ export function topQuota(bridge) {
   const all = (bridge && Array.isArray(bridge.quota) ? bridge.quota : []).filter(q => q.active !== false)
     .flatMap(q => (Array.isArray(q.windows) ? q.windows : []).map(w => ({ agent: q.agent, pct: w.pct, span: w.span })));
   return all.reduce((top, w) => (!top || w.pct > top.pct ? w : top), null);
+}
+
+// CI runs and jobs: [text key, colour, glyph]. The glyph's shape tells the status apart without its colour.
+export const CI_STATUS = {
+  failed: ['ci_failed', 'var(--hot)', '✕'],
+  running: ['ci_running', 'var(--work)', '●'],
+  queued: ['ci_queued', 'var(--you)', '○'],
+  cancelled: ['ci_cancelled', 'var(--mute)', '–'],
+  success: ['ci_success', 'var(--done)', '✓'],
+};
+const CI_ORDER = { failed: 0, running: 1, queued: 2, cancelled: 3, success: 4 };
+
+// Failed first, then running, queued, cancelled, passed; newest first within each. Unknown statuses are left out.
+export const sortRuns = runs => (Array.isArray(runs) ? runs : [])
+  .filter(r => r && r.status in CI_ORDER)
+  .sort((a, b) => CI_ORDER[a.status] - CI_ORDER[b.status] || b.updatedAt - a.updatedAt);
+
+// The pill's CI item: { kind: 'failed', repo } | { kind: 'running', n } | { kind: 'success' }, or null without runs.
+export function ciPill(ci) {
+  const runs = sortRuns(ci && ci.runs);
+  if (!runs.length) return null;
+  if (runs[0].status === 'failed') return { kind: 'failed', repo: runs[0].repo };
+  const n = runs.filter(r => r.status === 'running' || r.status === 'queued').length;
+  return n ? { kind: 'running', n } : { kind: 'success' };
 }
 
 export const quotaClass = pct => (pct >= QUOTA_HOT ? 'hot' : pct >= QUOTA_WARN ? 'warn' : '');

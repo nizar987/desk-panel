@@ -4,7 +4,7 @@ import * as L from '../widget/desk-panel.widget/lib/logic.js';
 
 const bridge = (sessions = [], pending = []) => ({ sessions, pending });
 
-test('mood priority follows the PRD order', () => {
+test('mood priority: permission, then panic, hunger and the rest', () => {
   assert.equal(L.baseMood({ cpu: 95, bridge: bridge([], [{}]) }), 'izin');
   assert.equal(L.baseMood({ cpu: 95, batt: { pct: 5, charging: false } }), 'panik');
   assert.equal(L.baseMood({ cpu: 10, batt: { pct: 5, charging: false } }), 'lapar');
@@ -157,4 +157,19 @@ test('the next event counts as soon from 10 minutes before it', () => {
   assert.equal(L.eventSoon({ start: now + 10 * 60_000 }, now), true);
   assert.equal(L.eventSoon({ start: now + 11 * 60_000 }, now), false);
   assert.equal(L.eventSoon(null, now), false);
+});
+
+test('CI runs: failed first, then running, queued, cancelled, passed; newest first; unknown left out', () => {
+  const run = (id, status, updatedAt) => ({ id, status, updatedAt, repo: `r${id}` });
+  const runs = [run(1, 'success', 9), run(2, 'running', 1), run(3, 'failed', 2), run(4, 'weird', 5), run(5, 'running', 3), run(6, 'queued', 4)];
+  assert.deepEqual(L.sortRuns(runs).map(r => r.id), [3, 5, 2, 6, 1]);
+  assert.deepEqual(L.sortRuns(null), []);
+});
+
+test('CI pill: a failed run wins, then running and queued are counted, else passed; nothing without runs', () => {
+  assert.equal(L.ciPill(null), null);
+  assert.equal(L.ciPill({ runs: [] }), null);
+  assert.deepEqual(L.ciPill({ runs: [{ status: 'running', updatedAt: 1 }, { status: 'failed', updatedAt: 0, repo: 'desk-panel' }] }), { kind: 'failed', repo: 'desk-panel' });
+  assert.deepEqual(L.ciPill({ runs: [{ status: 'running', updatedAt: 1 }, { status: 'queued', updatedAt: 2 }, { status: 'success', updatedAt: 3 }] }), { kind: 'running', n: 2 });
+  assert.deepEqual(L.ciPill({ runs: [{ status: 'success', updatedAt: 1 }, { status: 'cancelled', updatedAt: 2 }] }), { kind: 'success' });
 });

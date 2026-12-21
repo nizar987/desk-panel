@@ -9,9 +9,10 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
-const { LANGS, inRange, pillList, store, text } = require('./settings.js');
+const { LANGS, TOKEN: API_TOKEN, gitlabHostOf, inRange, pillList, shown, store, text } = require('./settings.js');
 const { NAMES, schedule, nextPrayer, duePrayer } = require('./prayer.js');
 const { claudeWindows, usageWindows, accessTokenOf, codexReader, current } = require('./quota.js');
+const { createCi, finished: ciFinished } = require('./ci.js');
 
 const DIR = process.env.DESK_PANEL_DIR || path.join(os.homedir(), '.desk-panel');
 const PORT = Number(process.env.DESK_PANEL_PORT) || 47821;
@@ -33,6 +34,7 @@ const MAX_OPTIONS = 8;
 const CODEX_SESSIONS = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions');
 const CODEX_EVERY_MS = 30_000;
 const USAGE_EVERY_MS = 5 * 60_000;
+const CI_EVERY_MS = Number(process.env.DESK_PANEL_CI_EVERY_MS) || 60_000; // GitHub / GitLab CI, only while the panel asks
 const SECURITY = process.env.DESK_PANEL_SECURITY || '/usr/bin/security'; // tests put a stand-in here
 const CLAUDE_HOME = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const USAGE_URL = process.env.DESK_PANEL_USAGE_URL || 'https://api.anthropic.com/api/oauth/usage';
@@ -83,6 +85,11 @@ let usageAt = 0;
 let usageAccount = null; // { uuid, label } of the Claude Code sign-in whose usage was read
 let lastAccount = ''; // account of the newest Claude session, from desk-hook (the desktop app may use another one)
 const readCodex = codexReader(CODEX_SESSIONS);
+const ciReader = createCi();
+let ci = null; // { status, runs } from the last read, or null when no open session is in a GitHub or GitLab repo
+let ciAt = 0;
+let ciBusy = false;
+let ciSeen = new Map(); // run id -> status at the last read, to notify when a run finishes
 
 const oneLine = s => String(s).replace(/\s+/g, ' ').trim().slice(0, 80);
 const projectOf = cwd => path.basename(String(cwd || '')) || t('noFolder');
@@ -171,7 +178,8 @@ function touch(ev, patch) {
   const prev = sessions.get(id) || { id, agent: ev.agent, since: now, status: 'you', activity: '' };
   const ok = (re, v) => typeof v === 'string' && re.test(v); // re.test(null) would test the text "null"
   const where = { ...(ok(TTY, ev.tty) ? { tty: ev.tty } : {}), ...(ok(APP_ID, ev.app) ? { app: ev.app } : {}) };
-  const next = { ...prev, project: projectOf(ev.cwd), updated: now, ...where, ...patch };
+  const cwd = typeof ev.cwd === 'string' && path.isAbsolute(ev.cwd) ? { cwd: ev.cwd } : {}; // for CI; never sent in /state
+  const next = { ...prev, project: projectOf(ev.cwd), updated: now, ...where, ...cwd, ...patch };
   sessions.set(id, next);
   return next;
 }
@@ -402,6 +410,24 @@ function readUsage() {
   });
 }
 
+// CI of the repos open in AI sessions (bridge/ci.js), once at a time. A run that was going and has now finished
+// gets a notification; the first read only learns what is there.
+function readCi(now) {
+  if (ciBusy || now - ciAt < CI_EVERY_MS) return;
+  ciAt = now;
+  ciBusy = true;
+  const cwds = [...new Set([...sessions.values()].map(s => s.cwd).filter(Boolean))];
+  ciReader.refresh(cwds, settings.load(), now)
+    .then(next => {
+      const runs = next ? next.runs : [];
+      ciFinished(ciSeen, runs).forEach(r => alert(t(r.status === 'failed' ? 'ciFailedTitle' : 'ciPassedTitle', r.repo), `${r.name} · ${r.branch}`, r.status === 'failed' ? 'Basso' : 'Glass'));
+      ciSeen = new Map(runs.map(r => [r.id, r.status]));
+      ci = next;
+    })
+    .catch(e => console.error('ci failed:', e.message))
+    .finally(() => { ciBusy = false; });
+}
+
 // Focus ends in a break with a notification; the break ends the timer, and the next focus starts from the panel.
 function tickFocus(now) {
   if (!focus || now < focus.endsAt) return;
@@ -439,19 +465,29 @@ function sweep() {
     || (now - s.updated < STALE_MS && !(s.status === 'done' && now - s.updated >= DONE_TTL_MS))));
 }
 
+// Where each CI token comes from ('settings', 'env', 'gh' or ''), never the token. A token saved in Settings shows at
+// once; the others as the last CI read found them.
+function ciSetup(githubToken, gitlabToken, gitlabHost) {
+  const via = ciReader.auth();
+  const from = (saved, found) => (saved ? 'settings' : found === 'settings' ? '' : found);
+  return { github: from(githubToken, via.github), gitlab: from(gitlabToken, via.gitlab), gitlabHost };
+}
+
 function state() {
   const list = [...pending.values()].sort((a, b) => a.createdAt - b.createdAt).map(({ res, notifiedAt, input, ...r }) => r);
   const now = Date.now();
-  const { lang, pill } = settings.load();
+  const { lang, pill, githubToken, gitlabToken, gitlabHost } = settings.load();
   if (now - codexAt >= CODEX_EVERY_MS) { codexAt = now; codexQuota = readCodex(); } // only while the panel asks
   if (now - usageAt >= USAGE_EVERY_MS) { usageAt = now; readUsage(); }
+  readCi(now);
   // Claude limits belong to the Keychain sign-in; they are marked inactive when the newest session runs on another account.
   const mine = !lastAccount || !usageAccount || usageAccount.uuid.toLowerCase() === lastAccount.toLowerCase();
   const claude = { agent: 'Claude', windows: current(claudeQuota, now), account: usageAccount ? usageAccount.label : '', active: mine };
   const quota = [claude, { agent: 'Codex', windows: current(codexQuota, now), account: '', active: true }].filter(q => q.windows.length);
   const timer = focus && { ...focus, length: focus.phase === 'focus' ? FOCUS_MS : BREAK_MS };
-  return { now, lastDoneAt, lang, pill, sessions: [...sessions.values()], pending: list, prayer: prayerState(now), quota,
-    focus: timer, focusPlan: [FOCUS_MS, BREAK_MS], calendar: calendarState(now), notices };
+  return { now, lastDoneAt, lang, pill, sessions: [...sessions.values()].map(({ cwd, ...s }) => s), pending: list, prayer: prayerState(now), quota,
+    focus: timer, focusPlan: [FOCUS_MS, BREAK_MS], calendar: calendarState(now), notices, ci,
+    ciSetup: ciSetup(githubToken, gitlabToken, gitlabHost) };
 }
 
 function readJson(req) {
@@ -527,8 +563,14 @@ async function handle(req, res) {
     if ('lang' in body && !LANGS.includes(body.lang)) return send(res, 400, { error: 'bad lang' });
     if ('adzan' in body && typeof body.adzan !== 'boolean') return send(res, 400, { error: 'bad adzan' });
     if ('pill' in body && !pillList(body.pill)) return send(res, 400, { error: 'bad pill' });
-    const patch = Object.fromEntries(['lang', 'adzan', 'pill'].filter(k => k in body).map(k => [k, body[k]]));
-    return send(res, 200, settings.save(patch));
+    // '' clears a token or the host: GitHub then goes back to `gh auth token`, GitLab to gitlab.com.
+    for (const k of ['githubToken', 'gitlabToken']) if (k in body && !(body[k] === '' || API_TOKEN.test(body[k]))) return send(res, 400, { error: `bad ${k}` });
+    if ('gitlabHost' in body && !(body.gitlabHost === '' || gitlabHostOf(body.gitlabHost))) return send(res, 400, { error: 'bad gitlabHost' });
+    if (body.gitlabHost) body.gitlabHost = gitlabHostOf(body.gitlabHost);
+    const keys = ['lang', 'adzan', 'pill', 'githubToken', 'gitlabToken', 'gitlabHost'];
+    const patch = Object.fromEntries(keys.filter(k => k in body).map(k => [k, body[k]]));
+    if (['githubToken', 'gitlabToken', 'gitlabHost'].some(k => k in patch)) ciAt = 0; // read CI with it at the next poll
+    return send(res, 200, shown(settings.save(patch)));
   }
   // From the floating window: where the Mac is now (rounded to about 1 km), or why it cannot tell.
   if (req.method === 'POST' && url.pathname === '/location') {

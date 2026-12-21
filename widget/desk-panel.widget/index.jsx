@@ -5,10 +5,11 @@ import { tr } from './lib/i18n.js';
 import { Prayers, Settings } from './lib/prayers.jsx';
 import { Activity } from './lib/activity.jsx';
 import { Today } from './lib/agenda.jsx';
+import { CI, CiSetup } from './lib/ci.jsx';
 
 // ---- Settings: change, save, and Übersicht reloads the widget ----
 const MODE = 'minimal'; // 'minimal' = pill that grows to the full panel on hover, 'penuh' = always the full panel
-const NOTCH = false; // true = black panel hanging from the notch (try it first: PRD stage 0)
+const NOTCH = false; // true = black panel hanging from the notch (check it on a real screen first)
 const FLOAT = true; // true = shown only by the floating window (floater/), always above other windows
 const TOP = 8; // px below the menu bar when NOTCH is false
 const MENUBAR = 38; // menu bar height, used when NOTCH is true
@@ -24,7 +25,7 @@ export const className = `top:${NOTCH ? 0 : TOP}px;left:50%;transform:translateX
 export const initialState = {
   data: null, error: false, hover: false, leftAt: 0, min: false, look: [0, 0], open: false, pokes: [],
   mood: { shown: 'santai', cand: 'santai', since: 0 }, reaction: null, net: null, rates: null, lastDoneAt: 0,
-  tab: 'main', hist: { cpu: [], mem: [], rx: [], tx: [] }, // activity tab charts
+  tab: 'main', ciAll: false, hist: { cpu: [], mem: [], rx: [], tx: [] }, // activity tab charts
   picks: { id: null, sel: [] }, // options picked for the question on screen
   lang: 'id', langAt: 0, // langAt: when the user picked a language here; the bridge may not have it for a moment
   pill: L.PILL_DEFAULT, pillAt: 0, // what the minimal pill shows; pillAt works like langAt
@@ -89,6 +90,8 @@ export function updateState(ev, prev) {
       return { ...prev, pill: ev.pill, pillAt: now };
     case 'TAB':
       return { ...prev, tab: ev.tab };
+    case 'CI_ALL':
+      return { ...prev, ciAll: !prev.ciAll };
     case 'TOGGLE_OPEN':
       return { ...prev, open: !prev.open };
     default:
@@ -294,6 +297,7 @@ function Summary({ data, rates, pill, now, lang, t }) {
   const { cpu, mem, disk, batt, music } = data;
   const next = data.bridge && data.bridge.prayer ? data.bridge.prayer.next : null;
   const top = L.topQuota(data.bridge);
+  const ci = L.ciPill(data.bridge && data.bridge.ci);
   const ev = data.bridge && data.bridge.calendar ? data.bridge.calendar.next : null;
   const focus = data.bridge ? data.bridge.focus : null;
   const pct = (a, b) => Math.round((a / b) * 100);
@@ -303,6 +307,9 @@ function Summary({ data, rates, pill, now, lang, t }) {
     ],
     [
       on('quota') && top && <span key="quota" className={`q ${L.quotaClass(top.pct) || 'mute'}`}>{t('quotaPill', top.agent, Math.round(top.pct))}</span>,
+      on('ci') && ci && <span key="ci" className={{ failed: 'hot', running: 'cirun', success: 'mute' }[ci.kind]}>
+        {ci.kind === 'running' && <i className="spin" aria-hidden="true" />}
+        {ci.kind === 'failed' ? t('ciPillFailed', ci.repo) : ci.kind === 'running' ? t('ciPillRunning', ci.n) : t('ciPillOk')}</span>,
       on('prayer') && next && <span key="prayer" className={next.at - now <= PRAYER_SOON_MS ? 'warn' : 'mute'}>{t(next.name)} {L.clock(L.minuteOfDay(next.at), lang)}</span>,
       on('meeting') && ev && <span key="meeting" className={L.eventSoon(ev, now) ? 'warn' : 'mute'}><span className="song">{ev.title}</span>{L.clock(L.minuteOfDay(ev.start), lang)}</span>,
       on('focus') && focus && <span key="focus" className={focus.phase === 'focus' ? '' : 'mute'}>{t(focus.phase === 'focus' ? 'focusPill' : 'breakPill', Math.max(1, Math.ceil((focus.endsAt - now) / 60_000)))}</span>,
@@ -391,11 +398,13 @@ export function render(state, dispatch) {
         {full && data && <Tabs tab={tab} dispatch={dispatch} t={t} />}
         {full && data && tab === 'activity' && <Activity data={data} hist={state.hist} rates={state.rates} t={t} />}
         {full && tab === 'main' && data && <Sessions bridge={bridge} t={t} />}
+        {full && tab === 'main' && bridge && <CI ci={bridge.ci} now={now} all={state.ciAll} dispatch={dispatch} t={t} />}
         {full && tab === 'main' && bridge && <Quota quota={bridge.quota} now={now} lang={lang} t={t} />}
         {full && tab === 'main' && <Today bridge={bridge} now={now} lang={lang} t={t} />}
         {full && tab === 'main' && <Prayers prayer={prayer} now={now} lang={lang} t={t} />}
         {full && tab === 'main' && data && <Stats data={data} rates={state.rates} t={t} />}
         {full && tab === 'settings' && data && <Settings lang={lang} prayer={prayer} pill={state.pill} t={t} dispatch={dispatch} />}
+        {full && tab === 'settings' && bridge && <CiSetup setup={bridge.ciSetup} t={t} />}
       </section>
     </div>
   );
@@ -487,6 +496,16 @@ const CSS = `
 .term{display:block;margin:8px auto 0;background:none;border:0;color:var(--mute);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px;padding:4px}
 .badge{font-size:12px;font-weight:700;padding:2px 7px;border-radius:6px;line-height:1.35;flex:none}
 .b-Claude{background:#D97757;color:#1b0f0a}.b-Gemini{background:#8AB4F8;color:#0b1a33}.b-Codex{background:#E8E6E3;color:#151515}
+.b-GitHub{background:rgba(255,255,255,.12);color:var(--ink)}.b-GitLab{background:#FCA326;color:#2a1a05}
+/* A running CI run turns blue with a turning ring; passed stays quiet in grey, failed is red. */
+.spin{display:inline-block;flex:none;align-self:center;width:9px;height:9px;border:1.6px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .9s linear infinite}
+.cist{color:var(--mute)}.cist.running,.sum .cirun,.jobs li.running{color:var(--work)}.cist.failed{color:var(--hot)}
+.cist.running,.cist.failed{font-weight:600}
+.row.ci{align-items:start}.row.ci .badge{margin-top:1px}
+.jobs{list-style:none;margin:3px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12px;color:var(--mute)}
+.jobs li{display:inline-flex;gap:5px;align-items:baseline;white-space:nowrap}
+.jobs i{font-style:normal;font-weight:700;width:1em;text-align:center}
+.jobs i.spin{width:9px;margin:0 1.5px}
 .row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0}
 button.row{width:calc(100% + 12px);margin:0 -6px;padding:6px;background:none;border:0;border-radius:9px;color:inherit;font:inherit;text-align:left;cursor:pointer}
 button.row:hover{background:rgba(255,255,255,.06)}
@@ -516,6 +535,15 @@ button.row:focus-visible{outline:2px solid var(--work);outline-offset:-2px}
 .pg{display:grid;grid-template-columns:64px 1fr;gap:8px;align-items:start;padding:3px 0}
 .pg .l{color:var(--mute);font-size:12px;line-height:26px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
+.cred+.cred{margin-top:6px}
+.cred .ok{color:var(--done);font-size:12px}
+.field{display:flex;gap:6px}
+.field input{flex:1;min-width:0;height:28px;padding:0 9px;border:1px solid rgba(255,255,255,.18);border-radius:9px;background:rgba(0,0,0,.18);color:var(--ink);font:12px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
+.field input::placeholder{color:var(--mute)}
+.field input:focus-visible{outline:2px solid var(--work);outline-offset:-1px;border-color:transparent}
+.field input:user-invalid{border-color:var(--hot)}
+.field button{height:28px;padding:0 12px;border:0;border-radius:9px;background:var(--crumb);color:#2a1d14;font:550 12px/1 -apple-system,sans-serif;cursor:pointer}
+.field button:focus-visible{outline:2px solid var(--work);outline-offset:2px}
 .chips button{height:26px;padding:0 10px;border:1px solid rgba(255,255,255,.18);border-radius:13px;background:none;color:var(--mute);font:inherit;font-size:12px;cursor:pointer}
 .chips button[aria-pressed="true"]{background:var(--crumb);border-color:var(--crumb);color:#2a1d14}
 .chips button:disabled{opacity:.35;cursor:default}
