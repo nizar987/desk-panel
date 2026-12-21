@@ -216,6 +216,36 @@ test('own GitLab projects: newest pipeline on any ref, skipped ones passed over;
   assert.equal(locked(), 1, 'not asked again every minute');
 });
 
+test('a GitLab token that fails leaves the own GitHub repos in place, and the GitLab list is asked again', async () => {
+  const routes = {
+    '/user/repos': [{ full_name: 'me/app', default_branch: 'main', archived: false, pushed_at: iso(60) }],
+    '/repos/me/app/actions/runs': { workflow_runs: [ghRun(70, 1, 'completed', 'success', 5)] },
+    '/api/v4/projects': [401, { message: '401 Unauthorized' }],
+  };
+  const { impl, calls } = fakeFetch(routes);
+  const ci = C.createCi({ env: {}, fetchImpl: impl, findGhToken: async () => 'gho_testtoken123' });
+  const s = { gitlabToken: 'glpat-expired123' };
+  const out = await ci.refresh([], s, NOW);
+  assert.deepEqual(out && out.runs.map(r => r.id), ['gh-70']);
+  await ci.refresh([], s, NOW + 60_000);
+  assert.equal(calls.filter(c => c.url.includes('/api/v4/projects?')).length, 2, 'the failed list is tried again');
+});
+
+test('own repos: a run of another workflow that fails behind an older failure still gets its notification', async () => {
+  const runs = { workflow_runs: [ghRun(81, 2, 'in_progress', null, 0), ghRun(80, 1, 'completed', 'failure', 600)] };
+  const { impl } = fakeFetch({
+    '/user/repos': [{ full_name: 'me/app', default_branch: 'main', archived: false, pushed_at: iso(60) }],
+    '/repos/me/app/actions/runs': runs,
+  });
+  const ci = C.createCi({ env: {}, fetchImpl: impl, findGhToken: async () => 'gho_testtoken123' });
+  const first = await ci.refresh([], {}, NOW);
+  assert.deepEqual(first.runs.map(r => r.id), ['gh-80'], 'one row per own repo: the older failure');
+  assert.deepEqual(ci.done(), [], 'the first read only learns what is there');
+  runs.workflow_runs = [ghRun(81, 2, 'completed', 'failure', 0), ghRun(80, 1, 'completed', 'failure', 600)];
+  await ci.refresh([], {}, NOW + 60_000);
+  assert.deepEqual(ci.done().map(r => [r.id, r.status]), [['gh-81', 'failed']]);
+});
+
 test('the run cap drops the greenest runs, never a failure', async () => {
   const many = Array.from({ length: 70 }, (_, i) => ghRun(100 + i, i, 'completed', 'success', i + 1));
   const { impl } = fakeFetch({ '/repos/a/b/actions/runs': { workflow_runs: [...many, ghRun(999, 999, 'completed', 'failure', 5000)] } });

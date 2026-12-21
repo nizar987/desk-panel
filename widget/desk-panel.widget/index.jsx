@@ -417,7 +417,7 @@ const CSS = `
 .dp *{box-sizing:border-box;min-width:0}
 .dp .mute{color:var(--mute)}.dp .warn{color:var(--wait)}.dp .hot{color:var(--hot)}
 .panel{width:340px;max-height:40vh;overflow:auto;background:rgba(26,22,20,.82);-webkit-backdrop-filter:blur(26px) saturate(1.4);backdrop-filter:blur(26px) saturate(1.4);
-  border:1px solid var(--line);border-radius:20px;padding:14px;box-shadow:0 20px 60px rgba(0,0,0,.4);transition:border-radius .25s ease,padding .25s ease}
+  border:1px solid var(--line);border-radius:20px;padding:14px;transition:border-radius .25s ease,padding .25s ease}
 .panel::-webkit-scrollbar{display:none}
 .panel{position:relative}
 .shrink{position:absolute;top:10px;right:10px;z-index:2;width:24px;height:24px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;
