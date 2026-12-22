@@ -10,6 +10,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "protocol-asset", "macos-private-api"] }
 tauri-plugin-autostart = "2"
+tauri-plugin-dialog = "2" # asks before the agent hooks are written
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
@@ -19,10 +20,11 @@ starship-battery = "0.12"
 ureq = { version = "2", default-features = false } # plain HTTP to the bridge on 127.0.0.1, no TLS needed
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.61", features = ["Media_Control", "Foundation", "Foundation_Collections"] }
+windows = { version = "0.61", features = ["Media_Control", "Foundation", "Foundation_Collections", "Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
+x11rb = "0.13" # finds and raises the terminal window of a session
 
 [profile.release]
 codegen-units = 1

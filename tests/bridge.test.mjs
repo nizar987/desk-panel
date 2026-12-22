@@ -219,6 +219,38 @@ test('a question is answered from the panel with the picked labels', async () =>
   assert.equal((await state()).sessions.find(s => s.id === 's1').activity, 'Dijawab dari panel');
 });
 
+test('typed answers: alone, beside picks, and packed by decide.sh', async () => {
+  const pack = v => Buffer.from(JSON.stringify(v)).toString('base64url');
+  const askQ = async () => {
+    await state();
+    const hook = call('POST', '/hook', hookEv('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions: QUESTIONS } }));
+    await sleep(100);
+    return { hook, id: (await state()).pending[0].id };
+  };
+  const { hook, id } = await askQ();
+  for (const answers of [[['a', 'b'], [0]], [[0, 'a'], [0]], [['  '], [0]], [['x'.repeat(2001)], [0]], [['a'], ['b', 'c']]])
+    assert.equal((await call('POST', '/decide', { id, decision: 'answer', answers: pack(answers) })).status, 400, JSON.stringify(answers).slice(0, 40));
+  fs.mkdirSync(path.join(DIR, '.desk-panel'), { recursive: true });
+  fs.writeFileSync(path.join(DIR, '.desk-panel', 'token'), TOKEN); // decide.sh reads it under HOME
+  const said = `it's "$(id)" é ✓`;
+  const child = spawn(path.join(ROOT, 'widget/desk-panel.widget/decide.sh'), [id, 'answer', pack([[said], [1, 'E2E']])], { env, stdio: 'ignore' });
+  assert.equal(await new Promise(r => child.on('close', r)), 0);
+  assert.deepEqual(JSON.parse((await hook).text).hookSpecificOutput.decision.updatedInput.answers, { 'Which framework?': said, 'Which checks?': 'Tests, E2E' });
+});
+
+test('the notch look is off until picked; sessions keep valid process ids', async () => {
+  if (process.platform === 'darwin') assert.equal((await state()).notch, false);
+  assert.equal((await call('POST', '/settings', { notch: 'yes' })).status, 400);
+  assert.equal((await call('POST', '/settings', { notch: true })).status, 200);
+  if (process.platform === 'darwin') assert.equal((await state()).notch, true);
+  await call('POST', '/settings', { notch: false });
+  await call('POST', '/hook?pids=412,88', hookEv('SessionStart', { session_id: 'p1' }));
+  await call('POST', '/hook?pids=1;id', hookEv('SessionStart', { session_id: 'p2' }));
+  const by = Object.fromEntries((await state()).sessions.map(s => [s.id, s.pids]));
+  assert.deepEqual([by.p1, by.p2], ['412,88', undefined]);
+  for (const id of ['p1', 'p2']) await call('POST', '/hook', hookEv('SessionEnd', { session_id: id }));
+});
+
 test('a plain permission request cannot be answered like a question', async () => {
   const hook = call('POST', '/hook', ask('ls'));
   await sleep(100);

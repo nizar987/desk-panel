@@ -81,7 +81,7 @@ function PillPicker({ pill, t, dispatch }) {
   );
 }
 
-export function Settings({ lang, prayer, pill, t, dispatch }) {
+export function Settings({ lang, prayer, notch, pill, t, dispatch }) {
   const pickLang = next => {
     dispatch({ type: 'LANG', lang: next }); // shows at once; the bridge confirms on the next poll
     send(`lang ${next}`);
@@ -104,6 +104,12 @@ export function Settings({ lang, prayer, pill, t, dispatch }) {
         </div>
       )}
       {prayer && prayer.adzan && !prayer.hasFile && <div className="empty note">{t('noAdzanFile')}</div>}
+      {typeof notch === 'boolean' && ( // null off the Mac, where there is no notch to join
+        <div className="kv">
+          <span className="l">{t('notch')}</span>
+          <Seg label={t('notch')} options={[['on', t('on')], ['off', t('off')]]} value={notch ? 'on' : 'off'} onPick={v => send(`notch ${v}`)} />
+        </div>
+      )}
       <PillPicker pill={pill} t={t} dispatch={dispatch} />
     </div>
   );

@@ -1,9 +1,11 @@
-# Builds the Windows and Linux app and runs the tests: neither can be fully built on the Mac.
+# Builds the Windows and Linux installers, installs and opens the app, and runs the tests: none of that can be done on the Mac.
+# A v* tag also puts the installers in a draft GitHub release; publish it by hand after trying them.
 name: desktop
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 jobs:
@@ -21,12 +23,52 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev
-      - run: node --test --test-timeout=20000 tests/agent-config.test.mjs tests/desktop-commands.test.mjs tests/bridge-desktop.test.mjs tests/ci.test.mjs
+      - run: node --test --test-timeout=20000 tests/agent-config.test.mjs tests/install.test.mjs tests/desktop-commands.test.mjs tests/bridge-desktop.test.mjs tests/ci.test.mjs
       - working-directory: desktop
         run: npm ci && npm run tauri build
       - working-directory: desktop/src-tauri
         run: cargo test && cargo clippy -- -D warnings
+      - name: Install the package, open the app, and wait for its bridge
+        shell: bash
+        run: |
+          bundle=desktop/src-tauri/target/release/bundle
+          if [ "$RUNNER_OS" = Windows ]; then
+            MSYS_NO_PATHCONV=1 "$(ls $bundle/nsis/*-setup.exe)" /S
+            "$LOCALAPPDATA/Desk Panel/desk-panel.exe" > app.log 2>&1 &
+          else
+            sudo apt-get install -y xvfb dbus "./$(ls $bundle/deb/*.deb)"
+            xvfb-run -a dbus-run-session desk-panel > app.log 2>&1 &
+          fi
+          for i in $(seq 60); do
+            if curl -fs -m 2 -o state.json -H "X-Desk-Token: $(cat ~/.desk-panel/token 2>/dev/null)" http://127.0.0.1:47821/state; then
+              echo "bridge answers after $i tries"
+              if grep -qs desk-hook ~/.claude/settings.json; then echo "hooks written without asking"; exit 1; fi
+              exit 0
+            fi
+            sleep 1
+          done
+          cat app.log ~/.desk-panel/bridge.log || true
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: desk-panel-${{ runner.os }}
-          path: desktop/src-tauri/target/release/bundle/
+          if-no-files-found: error
+          path: |
+            desktop/src-tauri/target/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/release/bundle/deb/*.deb
+            desktop/src-tauri/target/release/bundle/rpm/*.rpm
+            desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: find installers -type f -print0 | xargs -0 gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --generate-notes

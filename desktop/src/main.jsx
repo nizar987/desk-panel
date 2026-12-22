@@ -64,7 +64,7 @@ function useWindowGestures(root) {
     let press = null; // { x, y, dragging }
     let swallowClick = false;
     const down = e => {
-      if (e.button !== 0 || e.target.closest('button, pre')) return;
+      if (e.button !== 0 || e.target.closest('button, pre, input')) return;
       press = { x: e.screenX, y: e.screenY, dragging: false, id: e.pointerId };
     };
     const move = e => {
@@ -84,7 +84,7 @@ function useWindowGestures(root) {
       press = null;
     };
     const click = e => { if (swallowClick) { swallowClick = false; e.stopPropagation(); e.preventDefault(); } };
-    const dbl = e => { if (!e.target.closest('button')) invoke('reset_position'); };
+    const dbl = e => { if (!e.target.closest('button, input')) invoke('reset_position'); };
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);

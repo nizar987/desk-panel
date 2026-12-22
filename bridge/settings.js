@@ -11,7 +11,7 @@ const PILL_ITEMS = ['status', 'quota', 'ci', 'prayer', 'meeting', 'focus', 'musi
 const PILL_MAX = 7;
 const PILL_DEFAULT = ['status', 'quota', 'prayer', 'music', 'cpu', 'batt'];
 const DEFAULTS = {
-  lang: 'id', city: 'Jakarta', lat: -6.2088, lon: 106.8456, autoLocation: true, adzan: true, pill: PILL_DEFAULT,
+  lang: 'id', city: 'Jakarta', lat: -6.2088, lon: 106.8456, autoLocation: true, adzan: true, notch: false, pill: PILL_DEFAULT,
   ciRepos: [], gitlabHost: '', gitlabToken: '', githubToken: '',
 };
 const MAX_CI_REPOS = 20;
@@ -43,6 +43,7 @@ function clean(raw) {
     lon: inRange(r.lon, -180, 180) ? r.lon : DEFAULTS.lon,
     autoLocation: typeof r.autoLocation === 'boolean' ? r.autoLocation : DEFAULTS.autoLocation,
     adzan: typeof r.adzan === 'boolean' ? r.adzan : DEFAULTS.adzan,
+    notch: typeof r.notch === 'boolean' ? r.notch : DEFAULTS.notch, // Mac: the panel hangs from the top edge, joined to the notch
     pill: pillList(r.pill) || DEFAULTS.pill,
     // CI (bridge/ci.js): extra repos to follow ("<remote>" or "<remote>#<branch>"), a self-hosted GitLab, the tokens.
     ciRepos: Array.isArray(r.ciRepos) ? r.ciRepos.filter(v => typeof v === 'string' && v.length <= 300).slice(0, MAX_CI_REPOS) : [],
