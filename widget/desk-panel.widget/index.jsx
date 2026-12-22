@@ -9,10 +9,11 @@ import { CI, CiSetup } from './lib/ci.jsx';
 
 // ---- Settings: change, save, and Übersicht reloads the widget ----
 const MODE = 'minimal'; // 'minimal' = pill that grows to the full panel on hover, 'penuh' = always the full panel
-const NOTCH = false; // true = black panel hanging from the notch (check it on a real screen first)
 const FLOAT = true; // true = shown only by the floating window (floater/), always above other windows
-const TOP = 8; // px below the menu bar when NOTCH is false
-const MENUBAR = 38; // menu bar height, used when NOTCH is true
+const TOP = 8; // px below the menu bar, unless the panel joins the notch (Settings tab)
+const MENUBAR = 38; // menu bar height for the notch look, until the floating window gives the real one (--dp-bar)
+const WIDGET_ID = 'desk-panel-widget-index-jsx'; // the id Übersicht gives this widget
+const MAX_ANSWER = 2000; // same as bridge/server.js
 const COLLAPSE_MS = 1500; // minimal mode shrinks this long after the mouse leaves
 const DIFF_ROWS = 6; // diff lines shown before "Lihat semua"
 const PRAYER_SOON_MS = 30 * 60_000; // the pill shows the next prayer this long before it
@@ -20,13 +21,14 @@ const PRAYER_SOON_MS = 30 * 60_000; // the pill shows the next prayer this long 
 // With FLOAT the bridge holds permission requests only while the floating window says it shows the panel.
 export const command = `desk-panel.widget/panel.sh${FLOAT ? ' float' : ''}`;
 export const refreshFrequency = 1000;
-export const className = `top:${NOTCH ? 0 : TOP}px;left:50%;transform:translateX(-50%);`;
+export const className = `top:${TOP}px;left:50%;transform:translateX(-50%);`;
 
 export const initialState = {
   data: null, error: false, hover: false, leftAt: 0, min: false, look: [0, 0], open: false, pokes: [],
   mood: { shown: 'santai', cand: 'santai', since: 0 }, reaction: null, net: null, rates: null, lastDoneAt: 0,
   tab: 'main', ciAll: false, hist: { cpu: [], mem: [], rx: [], tx: [] }, // activity tab charts
-  picks: { id: null, sel: [] }, // options picked for the question on screen
+  picks: { id: null, sel: [], texts: [] }, // options picked and answers typed for the question on screen
+  notch: false,
   lang: 'id', langAt: 0, // langAt: when the user picked a language here; the bridge may not have it for a moment
   pill: L.PILL_DEFAULT, pillAt: 0, // what the minimal pill shows; pillAt works like langAt
 };
@@ -56,7 +58,8 @@ function onData(ev, prev, now) {
     tx: L.pushHist(h.tx, rates ? rates[1] : 0),
   };
   const min = L.stayMin(prev.min, prev.data ? prev.data.bridge : null, bridge);
-  return { ...prev, data, error: false, min, net: sample, rates, hist, mood: L.nextMood(prev.mood, cand, now), lastDoneAt: doneAt, reaction, lang, pill };
+  return { ...prev, data, error: false, min, net: sample, rates, hist, mood: L.nextMood(prev.mood, cand, now), lastDoneAt: doneAt, reaction, lang, pill,
+    notch: bridge ? bridge.notch === true : prev.notch };
 }
 
 export function updateState(ev, prev) {
@@ -79,10 +82,16 @@ export function updateState(ev, prev) {
       return pokes.length >= 3 ? { ...prev, pokes: [], reaction: react('pusing', 2500) } : { ...prev, pokes, reaction: react('kesal', 900) };
     }
     case 'ANSWER':
-      return { ...prev, open: false, picks: { id: null, sel: [] }, reaction: { allow: react('angguk', 1400), answer: react('angguk', 1400), deny: react('geleng', 1400) }[ev.decision] || prev.reaction };
+      return { ...prev, open: false, picks: initialState.picks, reaction: { allow: react('angguk', 1400), answer: react('angguk', 1400), deny: react('geleng', 1400) }[ev.decision] || prev.reaction };
+    // A single-choice question takes one answer: picking an option drops the typed one, and typing drops the pick.
     case 'PICK': {
-      const sel = prev.picks.id === ev.id ? prev.picks.sel : [];
-      return { ...prev, picks: { id: ev.id, sel: L.pick(sel, ev.q, ev.i, ev.multi) } };
+      const { sel, texts } = prev.picks.id === ev.id ? prev.picks : initialState.picks;
+      return { ...prev, picks: { id: ev.id, sel: L.pick(sel, ev.q, ev.i, ev.multi), texts: ev.multi ? texts : { ...texts, [ev.q]: '' } } };
+    }
+    case 'TYPE': {
+      const { sel, texts } = prev.picks.id === ev.id ? prev.picks : initialState.picks;
+      const keep = ev.multi || !ev.text.trim();
+      return { ...prev, picks: { id: ev.id, sel: keep ? sel : Object.assign([...sel], { [ev.q]: [] }), texts: { ...texts, [ev.q]: ev.text } } };
     }
     case 'LANG':
       return { ...prev, lang: ev.lang, langAt: now };
@@ -105,12 +114,12 @@ const gb = b => Math.round(b / 1e9);
 const REQ_ID = /^[a-f0-9]{16}$/;
 
 function Question({ req, count, now, picks, dispatch, t }) {
-  const sel = picks.id === req.id ? picks.sel : [];
+  const { sel, texts } = picks.id === req.id ? picks : initialState.picks;
+  const answers = L.answersFrom(sel, texts, req.questions);
   const send = decision => {
     if (!REQ_ID.test(req.id)) return;
-    const spec = L.pickSpec(sel);
-    if (decision === 'answer' && !/^[0-9](,[0-9])*(;[0-9](,[0-9])*)*$/.test(spec)) return;
-    run(`desk-panel.widget/decide.sh ${req.id} ${decision === 'answer' ? `answer '${spec}'` : decision}`).catch(() => {});
+    if (decision === 'answer' && !L.answered(answers)) return;
+    run(`desk-panel.widget/decide.sh ${req.id} ${decision === 'answer' ? `answer ${L.packAnswers(answers)}` : decision}`).catch(() => {});
     dispatch({ type: 'ANSWER', decision });
   };
   return (
@@ -128,17 +137,23 @@ function Question({ req, count, now, picks, dispatch, t }) {
             const on = (sel[qi] || []).includes(i);
             return (
               <button key={i} className={`opt${on ? ' on' : ''}${q.multiSelect ? ' multi' : ''}`} role={q.multiSelect ? 'checkbox' : 'radio'} aria-checked={on}
-                onClick={() => dispatch({ type: 'PICK', id: req.id, q: qi, i, multi: q.multiSelect })}>
+                onClick={e => {
+                  if (!q.multiSelect) e.currentTarget.closest('.qq').querySelector('input').value = ''; // not controlled: a redraw each second must not touch the text being typed
+                  dispatch({ type: 'PICK', id: req.id, q: qi, i, multi: q.multiSelect });
+                }}>
                 <i className="mark" aria-hidden="true">{on ? '✓' : ''}</i>
                 <span><b>{o.label}</b>{o.description && <small>{o.description}</small>}</span>
               </button>
             );
           })}
+          <input className="own" key={req.id} type="text" maxLength={MAX_ANSWER} autoComplete="off" aria-label={`${t('ownAnswer')}: ${q.question}`} placeholder={t('ownAnswer')}
+            onInput={e => dispatch({ type: 'TYPE', id: req.id, q: qi, text: e.currentTarget.value, multi: q.multiSelect })}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) send('answer'); }} />
         </div>
       ))}
       <div className="meta"><span /><span>{t('waitingFor', L.dur(now - req.createdAt, t))}</span></div>
-      <button className="btn yes send" disabled={!L.picksReady(sel, req.questions)} onClick={() => send('answer')}>{t('sendAnswer')}</button>
-      <button className="term" onClick={() => send('terminal')}>{t('otherInTerminal')}</button>
+      <button className="btn yes send" disabled={!L.answered(answers)} onClick={() => send('answer')}>{t('sendAnswer')}</button>
+      <button className="term" onClick={() => send('terminal')}>{t('answerInTerminal')}</button>
     </div>
   );
 }
@@ -224,8 +239,9 @@ function Sessions({ bridge, t }) {
           <div key="t"><div className="p">{s.project}</div><div className="a" title={s.activity}>{s.activity}</div></div>,
           <div key="s" className="s"><span><i className="dot" style={{ background: color }} />{t(label)}</span><div className="d">{L.dur(bridge.now - s.since, t)}</div></div>,
         ];
-        if (!L.focusable(s)) return <div className="row" key={s.id}>{cells}</div>;
-        const open = () => run(`desk-panel.widget/focus.sh ${s.app} ${s.tty || ''}`).catch(() => {});
+        const where = L.focusArgs(s);
+        if (!where) return <div className="row" key={s.id}>{cells}</div>;
+        const open = () => run(`desk-panel.widget/focus.sh ${where}`).catch(() => {});
         return <button className="row go" key={s.id} onClick={open} title={t('openTerminal')} aria-label={t('openTerminalOf', s.agent, s.project)}>{cells}</button>;
       })}
       {extra > 0 && <div className="empty">{t('moreSessions', extra)}</div>}
@@ -349,7 +365,7 @@ export function render(state, dispatch) {
   const bridge = data ? data.bridge : null;
   const pending = bridge ? bridge.pending : [];
   const prayer = bridge ? bridge.prayer : null;
-  const { lang } = state;
+  const { lang, notch } = state;
   const t = tr(lang);
   // Stays full while a permission waits or an adzan plays, so their buttons are always in reach.
   // Shrinking by hand wins until the pointer comes back or a new permission request arrives.
@@ -372,7 +388,8 @@ export function render(state, dispatch) {
   return (
     <div className="dp">
       <style>{CSS}</style>
-      <section className={`panel${full ? '' : ' min'}${hold ? ' hold' : ''}${NOTCH ? ' notch' : ''}`} aria-label="Desk panel"
+      {notch && <style>{`#${WIDGET_ID}{top:0!important}`}</style>}
+      <section className={`panel${full ? '' : ' min'}${hold ? ' hold' : ''}${notch ? ' notch' : ''}`} aria-label="Desk panel"
         onMouseEnter={() => dispatch({ type: 'HOVER' })} onMouseLeave={() => dispatch({ type: 'LEAVE' })} onMouseMove={onMove}>
         {full && MODE === 'minimal' && (
           <button className="shrink" onClick={() => dispatch({ type: 'MINIMIZE' })} title={t('minimize')} aria-label={t('minimize')}>
@@ -403,7 +420,7 @@ export function render(state, dispatch) {
         {full && tab === 'main' && <Today bridge={bridge} now={now} lang={lang} t={t} />}
         {full && tab === 'main' && <Prayers prayer={prayer} now={now} lang={lang} t={t} />}
         {full && tab === 'main' && data && <Stats data={data} rates={state.rates} t={t} />}
-        {full && tab === 'settings' && data && <Settings lang={lang} prayer={prayer} pill={state.pill} t={t} dispatch={dispatch} />}
+        {full && tab === 'settings' && data && <Settings lang={lang} prayer={prayer} notch={bridge ? bridge.notch : null} pill={state.pill} t={t} dispatch={dispatch} />}
         {full && tab === 'settings' && bridge && <CiSetup setup={bridge.ciSetup} t={t} />}
       </section>
     </div>
@@ -447,8 +464,8 @@ const CSS = `
 .panel.min .tawar{width:40px;height:40px}
 .panel.min .time{font-size:17px}
 .panel.min .date,.panel.min .cap{display:none}
-.panel.notch{background:#000;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;border-radius:0 0 24px 24px;padding-top:${MENUBAR + 4}px;min-width:230px}
-.panel.notch.min{padding:${MENUBAR - 6}px 18px 6px 8px;border-radius:0 0 24px 24px}
+.panel.notch{background:#000;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;border-radius:0 0 24px 24px;padding-top:calc(var(--dp-bar,${MENUBAR}px) + 4px);min-width:230px}
+.panel.notch.min{padding:var(--dp-bar,${MENUBAR}px) 18px 6px 8px;border-radius:0 0 24px 24px}
 .sec{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .sec h2{font-size:13px;font-weight:600;color:var(--mute);margin:0 0 8px;display:flex;justify-content:space-between}
 .ask{margin-top:12px;background:rgba(245,181,74,.11);border:1px solid rgba(245,181,74,.5);border-radius:14px;padding:12px}
@@ -476,6 +493,10 @@ const CSS = `
 .opt.on{border-color:var(--crumb);background:rgba(246,227,193,.13)}
 .opt b{font-weight:600;display:block}
 .opt small{display:block;color:var(--mute);font-size:12px;line-height:1.4;margin-top:1px}
+.own{display:block;width:100%;height:36px;margin-top:6px;padding:0 10px;border:1px solid rgba(255,255,255,.16);border-radius:10px;background:rgba(0,0,0,.18);color:var(--ink);font:inherit}
+.own::placeholder{color:var(--mute)}
+.own:focus-visible{outline:2px solid var(--work);outline-offset:-1px}
+.own:not(:placeholder-shown){border-color:var(--crumb)}
 .mark{width:16px;height:16px;margin-top:1px;border-radius:50%;border:1.5px solid rgba(255,255,255,.4);display:grid;place-items:center;
   font:700 11px/1 -apple-system,sans-serif;font-style:normal;color:#2a1d14}
 .opt.multi .mark{border-radius:4px}

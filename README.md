@@ -2,7 +2,7 @@
 
 A panel at the top center of your screen on Mac, Windows, and Linux. It shows your AI coding sessions, usage limits, CI runs, prayer times, next calendar event, focus timer, music, and computer stats, along with Tawar the bread cat.
 
-Permission requests from Claude Code and Codex CLI can be answered from the panel. Gemini CLI is only monitored.
+Permission requests from Claude Code and Codex CLI can be answered from the panel. Questions from Claude Code can be answered there too, with an option or in your own words. Gemini CLI is only monitored, because its hooks cannot approve a request.
 
 <p align="center">
   <a href="docs/media/desk-panel-promo.mp4"><img src="docs/media/video.jpg" width="240" alt="Still from the desk panel demo video"></a>
@@ -43,46 +43,48 @@ To uninstall, run `./uninstall.sh`.
 
 ## Install on Windows and Linux
 
-There is no ready-made installer yet, so you build the [Tauri](https://v2.tauri.app) app once. It has not been tested on a real Windows or Linux computer yet.
+It has not been tested by hand on a real Windows or Linux computer yet.
 
-1. Install Git, Node.js 18 or newer, Rust, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. On Debian and Ubuntu, also install `libdbus-1-dev`.
-2. Get the code and install the bridge and hooks:
+1. Install [Node.js](https://nodejs.org) 18 or newer.
+2. Download the installer for a 64-bit Intel or AMD computer from the [releases page](https://github.com/nizar987/desk-panel/releases):
 
-   ```bash
-   git clone https://github.com/nizar987/desk-panel.git
-   ```
+   | System | File |
+   |---|---|
+   | Windows 10 and 11 | ends in `-setup.exe` |
+   | Debian, Ubuntu | ends in `.deb` |
+   | Fedora, openSUSE | ends in `.rpm` |
+   | Other Linux | ends in `.AppImage`; make it executable first |
 
-   ```bash
-   cd desk-panel
-   ```
+   The installer is not signed, so Windows may ask you to choose **More info**, then **Run anyway**.
+3. Open **Desk Panel**. It asks before adding its hooks to your Claude Code, Codex, or Gemini config, and keeps a backup.
+4. Open a new agent session. If it asks you to review the new hooks, approve them in `/hooks`.
 
-   ```bash
-   node desktop/install.mjs
-   ```
+There is no calendar or automatic location here. On Wayland the panel may not stay on top, and clicking a session cannot open its terminal.
 
-3. Build the app:
+To uninstall, choose **Agent hooks…** in the tray menu to remove the hooks, then remove the app. If you installed another agent later, the same menu item adds its hooks.
 
-   ```bash
-   cd desktop
-   ```
+<details>
+<summary>Build it yourself</summary>
 
-   ```bash
-   npm install
-   ```
+Install Git, Node.js, Rust, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). On Debian and Ubuntu, also install `libdbus-1-dev`. Then, in the project's `desktop` folder:
 
-   ```bash
-   npm run tauri build
-   ```
+```bash
+npm install
+```
 
-4. Install the result from `desktop/src-tauri/target/release/bundle/`, open **Desk Panel**, and start a new agent session. The app is not signed, so Windows may ask you to choose **More info**, then **Run anyway**.
+```bash
+npm run tauri build
+```
 
-There is no calendar or automatic location here, and on Wayland the panel may not stay on top.
+The installers are in `desktop/src-tauri/target/release/bundle/`.
 
-To uninstall, run `node desktop/install.mjs remove` from the project folder, then remove the app.
+To make a release, set the new version in `desktop/src-tauri/tauri.conf.json` and push a tag such as `v0.1.0`. GitHub Actions builds the installers and puts them in a draft release for you to publish.
+
+</details>
 
 ## Settings
 
-Language, adhan, CI tokens, and what the small pill shows are in the panel's **Settings** tab. The rest goes in `~/.desk-panel/settings.json`, which is reread when it changes:
+Language, adhan, CI tokens, what the small pill shows, and joining the panel to the notch (Mac) are in the panel's **Settings** tab. The rest goes in `~/.desk-panel/settings.json`, which is reread when it changes:
 
 ```json
 {
@@ -98,7 +100,7 @@ Language, adhan, CI tokens, and what the small pill shows are in the panel's **S
 - **Adhan:** put your own `adzan.mp3` (and `adzan-subuh.mp3` for Fajr) in `~/.desk-panel`.
 - **CI:** GitHub works right away if you are signed in with `gh`. Otherwise, and for GitLab, paste a token in the Settings tab. Your own repos are followed automatically; add others to `ciRepos`.
 - **YouTube on Mac:** turn on **Allow JavaScript from Apple Events** in the browser's developer menu. For Dia, open it through `~/Applications/Dia Panel.app`.
-- **Panel layout on Mac:** change `MODE`, `NOTCH`, `FLOAT`, and `TOP` at the top of `widget/desk-panel.widget/index.jsx`, then run `./install.sh` again.
+- **Panel layout on Mac:** change `MODE`, `FLOAT`, and `TOP` at the top of `widget/desk-panel.widget/index.jsx`, then run `./install.sh` again.
 
 ## Privacy and safety
 

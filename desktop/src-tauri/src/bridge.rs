@@ -2,7 +2,7 @@
 // and keeps it running: on the Mac launchd does that, here the app starts `node server.js` when nothing answers.
 use std::fs::{self, OpenOptions};
 use std::net::{SocketAddr, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -39,7 +39,7 @@ fn port() -> u16 {
 fn token() -> Result<String, String> {
     fs::read_to_string(dir().join("token"))
         .map(|t| t.trim().to_string())
-        .map_err(|_| "no token: run desktop/install.mjs first".to_string())
+        .map_err(|_| "no token: the setup has not run yet".to_string())
 }
 
 fn agent(timeout_ms: u64) -> ureq::Agent {
@@ -87,7 +87,46 @@ fn node() -> PathBuf {
         .ok()
         .map(|p| PathBuf::from(p.trim()))
         .filter(|p| p.exists())
+        .or_else(shell_node)
         .unwrap_or_else(|| PathBuf::from("node"))
+}
+
+// Apps opened from the desktop do not get what ~/.bashrc adds, so a Node from nvm, fnm or Volta is only known to the
+// user's shell. A Node on the normal PATH wins.
+#[cfg(target_os = "linux")]
+fn shell_node() -> Option<PathBuf> {
+    let on_path =
+        std::env::split_paths(&std::env::var_os("PATH")?).any(|d| d.join("node").is_file());
+    if on_path {
+        return None;
+    }
+    let out = Command::new(std::env::var_os("SHELL")?)
+        .args(["-ic", "command -v node"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let text = String::from_utf8(out.stdout).ok()?;
+    let path = PathBuf::from(text.lines().last()?.trim()); // the rc file may print too
+    path.is_file().then_some(path)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn shell_node() -> Option<PathBuf> {
+    None
+}
+
+// Node with a script to run, without a console window flashing up on Windows.
+pub fn node_command(script: &Path) -> Command {
+    let mut cmd = Command::new(node());
+    cmd.arg(script);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
 }
 
 fn start() -> Option<Child> {
@@ -100,18 +139,12 @@ fn start() -> Option<Child> {
         .append(true)
         .open(dir().join("bridge.log"))
         .ok()?;
-    let mut cmd = Command::new(node());
-    cmd.arg(&server)
-        .stdin(Stdio::null())
+    node_command(&server)
+        .env("DESK_PANEL_PARENT", "1") // it stops when its stdin closes, so when this app is gone
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::from(log));
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    cmd.spawn()
+        .stderr(Stdio::from(log))
+        .spawn()
         .map_err(|e| eprintln!("desk panel: bridge not started: {e}"))
         .ok()
 }

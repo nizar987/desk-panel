@@ -31,6 +31,7 @@ const CONTEXT = 2; // unchanged lines kept around an edit
 const TERMINAL_ONLY = new Set(['ExitPlanMode']);
 const MAX_QUESTIONS = 4;
 const MAX_OPTIONS = 8;
+const MAX_ANSWER = 2000; // characters of a typed answer
 const CODEX_SESSIONS = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions');
 const CODEX_EVERY_MS = 30_000;
 const USAGE_EVERY_MS = 5 * 60_000;
@@ -47,6 +48,7 @@ const AGENTS = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' };
 // Gemini CLI names its events differently; these mean the same as the Claude Code / Codex events.
 const ALIASES = { BeforeAgent: 'UserPromptSubmit', BeforeTool: 'PreToolUse', AfterAgent: 'Stop' };
 const TTY = /^ttys\d{1,4}$/;
+const PIDS = /^\d{1,10}(,\d{1,10}){0,15}$/; // Windows, Linux: the processes above the hook, nearest first
 const APP_ID = /^[A-Za-z0-9.-]{1,80}$/; // macOS bundle id of the terminal app
 const ACCOUNT_ID = /^[0-9a-f-]{36}$/i;
 const MAC = (process.env.DESK_PANEL_PLATFORM || process.platform) === 'darwin'; // tests try the other platforms
@@ -176,7 +178,8 @@ function touch(ev, patch) {
   const now = Date.now();
   const prev = sessions.get(id) || { id, agent: ev.agent, since: now, status: 'you', activity: '' };
   const ok = (re, v) => typeof v === 'string' && re.test(v); // re.test(null) would test the text "null"
-  const where = { ...(ok(TTY, ev.tty) ? { tty: ev.tty } : {}), ...(ok(APP_ID, ev.app) ? { app: ev.app } : {}) };
+  const where = { ...(ok(TTY, ev.tty) ? { tty: ev.tty } : {}), ...(ok(APP_ID, ev.app) ? { app: ev.app } : {}),
+    ...(ok(PIDS, ev.pids) ? { pids: ev.pids } : {}) };
   const cwd = typeof ev.cwd === 'string' && path.isAbsolute(ev.cwd) ? { cwd: ev.cwd } : {}; // for CI; never sent in /state
   const next = { ...prev, project: projectOf(ev.cwd), updated: now, ...where, ...cwd, ...patch };
   sessions.set(id, next);
@@ -243,17 +246,25 @@ function questionsOf(input) {
   return out.every(Boolean) && new Set(out.map(q => q.question)).size === out.length ? out : null;
 }
 
-// picks: one array of option indexes per question -> { question text: label(s) }, as AskUserQuestion expects
-// ("Multi-select answers join labels with commas"). null when the picks do not fit the questions.
+// The panel sends typed answers through a shell command, so it packs all answers as base64url JSON.
+function unpack(answers) {
+  if (typeof answers !== 'string') return answers;
+  try { return JSON.parse(Buffer.from(answers, 'base64url').toString('utf8')); } catch { return null; }
+}
+
+// picks: per question an array of option indexes and at most one typed answer -> { question text: label(s) }, as
+// AskUserQuestion expects ("Multi-select answers join labels with commas"). null when the picks do not fit the questions.
 function answersOf(questions, picks) {
   if (!Array.isArray(picks) || picks.length !== questions.length) return null;
+  const typed = v => typeof v === 'string' && v.trim() !== '' && v.length <= MAX_ANSWER;
   const out = {};
   for (const [i, q] of questions.entries()) {
     const p = picks[i];
     const ok = Array.isArray(p) && p.length >= 1 && (q.multiSelect || p.length === 1) && new Set(p).size === p.length
-      && p.every(n => Number.isInteger(n) && n >= 0 && n < q.options.length);
+      && p.filter(v => typeof v === 'string').length <= 1
+      && p.every(v => typed(v) || (Number.isInteger(v) && v >= 0 && v < q.options.length));
     if (!ok) return null;
-    out[q.question] = p.map(n => q.options[n].label).join(', ');
+    out[q.question] = p.map(v => (typeof v === 'string' ? v.trim() : q.options[v].label)).join(', ');
   }
   return out;
 }
@@ -473,7 +484,7 @@ function ciSetup(githubToken, gitlabToken, gitlabHost) {
 function state() {
   const list = [...pending.values()].sort((a, b) => a.createdAt - b.createdAt).map(({ res, notifiedAt, input, ...r }) => r);
   const now = Date.now();
-  const { lang, pill, githubToken, gitlabToken, gitlabHost } = settings.load();
+  const { lang, pill, notch, githubToken, gitlabToken, gitlabHost } = settings.load();
   if (now - codexAt >= CODEX_EVERY_MS) { codexAt = now; codexQuota = readCodex(); } // only while the panel asks
   if (now - usageAt >= USAGE_EVERY_MS) { usageAt = now; readUsage(); }
   readCi(now);
@@ -482,7 +493,7 @@ function state() {
   const claude = { agent: 'Claude', windows: current(claudeQuota, now), account: usageAccount ? usageAccount.label : '', active: mine };
   const quota = [claude, { agent: 'Codex', windows: current(codexQuota, now), account: '', active: true }].filter(q => q.windows.length);
   const timer = focus && { ...focus, length: focus.phase === 'focus' ? FOCUS_MS : BREAK_MS };
-  return { now, lastDoneAt, lang, pill, sessions: [...sessions.values()].map(({ cwd, ...s }) => s), pending: list, prayer: prayerState(now), quota,
+  return { now, lastDoneAt, lang, pill, notch: MAC ? notch : null, sessions: [...sessions.values()].map(({ cwd, ...s }) => s), pending: list, prayer: prayerState(now), quota,
     focus: timer, focusPlan: [FOCUS_MS, BREAK_MS], calendar: calendarState(now), notices, ci,
     ciSetup: ciSetup(githubToken, gitlabToken, gitlabHost) };
 }
@@ -531,7 +542,7 @@ async function handle(req, res) {
   }
   if (req.method === 'POST' && url.pathname === '/hook') {
     const q = url.searchParams;
-    const ev = { ...(await readJson(req)), agent: AGENTS[q.get('agent')] || 'Claude', tty: q.get('tty'), app: q.get('app') };
+    const ev = { ...(await readJson(req)), agent: AGENTS[q.get('agent')] || 'Claude', tty: q.get('tty'), app: q.get('app'), pids: q.get('pids') };
     if (ev.agent === 'Claude' && ACCOUNT_ID.test(String(q.get('acct')))) lastAccount = q.get('acct');
     if (ev.hook_event_name === 'PermissionRequest') return onPermission(ev, res);
     onStatusEvent(ev);
@@ -544,7 +555,7 @@ async function handle(req, res) {
     if (!r) return send(res, 404, { error: 'unknown request' });
     // A question is answered or sent to the terminal; a plain "allow" would leave the agent without an answer.
     if (r.questions ? !['answer', 'terminal'].includes(decision) : decision === 'answer') return send(res, 400, { error: 'bad decision' });
-    const picked = decision === 'answer' ? answersOf(r.questions, answers) : null;
+    const picked = decision === 'answer' ? answersOf(r.questions, unpack(answers)) : null;
     if (decision === 'answer' && !picked) return send(res, 400, { error: 'bad answers' });
     finish(r.id, decision, 'panel', picked);
     return send(res, 200, { ok: true });
@@ -559,12 +570,13 @@ async function handle(req, res) {
     const body = await readJson(req);
     if ('lang' in body && !LANGS.includes(body.lang)) return send(res, 400, { error: 'bad lang' });
     if ('adzan' in body && typeof body.adzan !== 'boolean') return send(res, 400, { error: 'bad adzan' });
+    if ('notch' in body && typeof body.notch !== 'boolean') return send(res, 400, { error: 'bad notch' });
     if ('pill' in body && !pillList(body.pill)) return send(res, 400, { error: 'bad pill' });
     // '' clears a token or the host: GitHub then goes back to `gh auth token`, GitLab to gitlab.com.
     for (const k of ['githubToken', 'gitlabToken']) if (k in body && !(body[k] === '' || API_TOKEN.test(body[k]))) return send(res, 400, { error: `bad ${k}` });
     if ('gitlabHost' in body && !(body.gitlabHost === '' || gitlabHostOf(body.gitlabHost))) return send(res, 400, { error: 'bad gitlabHost' });
     if (body.gitlabHost) body.gitlabHost = gitlabHostOf(body.gitlabHost);
-    const keys = ['lang', 'adzan', 'pill', 'githubToken', 'gitlabToken', 'gitlabHost'];
+    const keys = ['lang', 'adzan', 'notch', 'pill', 'githubToken', 'gitlabToken', 'gitlabHost'];
     const patch = Object.fromEntries(keys.filter(k => k in body).map(k => [k, body[k]]));
     if (['githubToken', 'gitlabToken', 'gitlabHost'].some(k => k in patch)) ciAt = 0; // read CI with it at the next poll
     return send(res, 200, shown(settings.save(patch)));
@@ -613,3 +625,6 @@ http.createServer((req, res) => handle(req, res).catch(err => {
 setInterval(sweep, 1000);
 // launchd stops the bridge with SIGTERM; take the adzan player down with it.
 process.on('SIGTERM', () => { stopAdzan(); process.exit(0); });
+// The Windows/Linux app holds our stdin open: when it ends, even killed by an update, so do we. Else the next app would
+// find the old bridge still answering and keep using it.
+if (process.env.DESK_PANEL_PARENT) process.stdin.on('close', () => process.exit(0)).on('error', () => {}).resume();

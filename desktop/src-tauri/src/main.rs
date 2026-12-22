@@ -4,7 +4,9 @@
 
 mod bridge;
 mod media;
+mod setup;
 mod stats;
+mod terminal;
 mod window;
 
 use serde_json::{json, Value};
@@ -89,6 +91,12 @@ fn media(ctl: String, act: String) -> Result<(), String> {
     media::control(&ctl, &act)
 }
 
+// A click on a session row: brings the terminal that session runs in to the front.
+#[tauri::command(async)]
+fn focus_terminal(pids: Vec<u32>) -> Result<(), String> {
+    terminal::focus(&pids)
+}
+
 // The adzan file for the window to play; only the two names the bridge may give.
 #[tauri::command]
 fn adzan_path(file: String) -> Result<String, String> {
@@ -132,7 +140,7 @@ fn reset_position(win: WebviewWindow, place: State<'_, window::Place>) -> Result
 }
 
 // The panel's language for the tray menu, from the bridge's settings file.
-fn english() -> bool {
+pub fn english() -> bool {
     std::fs::read_to_string(bridge::dir().join("settings.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
@@ -165,6 +173,17 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
         on,
         None::<&str>,
     )?;
+    let hooks = MenuItem::with_id(
+        app,
+        "hooks",
+        if en {
+            "Agent hooks…"
+        } else {
+            "Hook agent…"
+        },
+        setup::BUNDLED,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(
         app,
         "quit",
@@ -172,7 +191,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
-    let menu = Menu::with_items(app, &[&center, &login, &quit])?;
+    let menu = Menu::with_items(app, &[&center, &login, &hooks, &quit])?;
     let toggle = login.clone();
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("Desk panel")
@@ -191,6 +210,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
                 }
                 let _ = toggle.set_checked(al.is_enabled().unwrap_or(was));
             }
+            "hooks" => setup::from_tray(app),
             "quit" => app.exit(0),
             _ => {}
         });
@@ -227,6 +247,7 @@ fn main() {
             None,
         ))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(Panel {
             stats: Mutex::new(stats::Stats::new()),
             seen_notice: Mutex::new(None),
@@ -236,6 +257,7 @@ fn main() {
             panel,
             bridge_post,
             media,
+            focus_terminal,
             adzan_path,
             fit,
             drag_start,
@@ -246,7 +268,7 @@ fn main() {
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // no Dock icon
-            KEEPER.watch();
+            setup::at_start(app.handle(), &KEEPER);
             first_run(app);
             tray(app)?;
             Ok(())

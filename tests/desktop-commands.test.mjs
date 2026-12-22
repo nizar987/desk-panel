@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { toAction, words } from '../desktop/src/commands.js';
+import hook from '../bridge/desk-hook.js';
 
 const ID = '0123456789abcdef';
 
@@ -12,11 +13,11 @@ test('words keeps quoted parts together', () => {
 
 test('decide: allow, deny, terminal and answers, like decide.sh', () => {
   assert.deepEqual(toAction(`desk-panel.widget/decide.sh ${ID} allow`), { bridge: { path: 'decide', body: { id: ID, decision: 'allow' } } });
-  assert.deepEqual(toAction(`desk-panel.widget/decide.sh ${ID} answer '0;1,2'`),
-    { bridge: { path: 'decide', body: { id: ID, decision: 'answer', answers: [[0], [1, 2]] } } });
+  assert.deepEqual(toAction(`desk-panel.widget/decide.sh ${ID} answer W1swXSxbMSwyXV0`),
+    { bridge: { path: 'decide', body: { id: ID, decision: 'answer', answers: 'W1swXSxbMSwyXV0' } } });
   assert.equal(toAction(`desk-panel.widget/decide.sh nothex allow`), null);
   assert.equal(toAction(`desk-panel.widget/decide.sh ${ID} approve`), null);
-  assert.equal(toAction(`desk-panel.widget/decide.sh ${ID} answer '0;1;2;3;4'`), null); // at most 4 questions
+  assert.equal(toAction(`desk-panel.widget/decide.sh ${ID} answer`), null);
   assert.equal(toAction(`desk-panel.widget/decide.sh ${ID} answer '$(id)'`), null);
 });
 
@@ -45,6 +46,8 @@ test('media goes to the app; Mac-only commands do nothing', () => {
   assert.deepEqual(toAction(`desk-panel.widget/media.sh 'Spotify.exe' playpause`), { media: { ctl: 'Spotify.exe', act: 'playpause' } });
   assert.equal(toAction(`desk-panel.widget/media.sh 'Spotify' stop`), null);
   assert.deepEqual(toAction('desk-panel.widget/focus.sh com.apple.Terminal ttys001'), { none: true });
+  assert.deepEqual(toAction('desk-panel.widget/focus.sh pids 412,88'), { focus: { pids: [412, 88] } });
+  assert.equal(toAction('desk-panel.widget/focus.sh pids 412;id'), null);
   assert.equal(toAction('rm -rf /'), null);
 });
 
@@ -71,4 +74,11 @@ test('the rest of settings.sh and the players Windows and Linux report', () => {
     assert.deepEqual(toAction(`desk-panel.widget/media.sh '${ctl}' next`), { media: { ctl, act: 'next' } });
   }
   assert.deepEqual(toAction(`desk-panel.widget/decide.sh ${ID} terminal`), { bridge: { path: 'decide', body: { id: ID, decision: 'terminal' } } });
+});
+
+test('desk-hook.js finds the processes above it, up to the Windows shell', () => {
+  const parentOf = hook.table('4 0 System\r\n50 4 explorer.exe\r\n60 50 WindowsTerminal.exe\r\n70 60 pwsh.exe\r\n80 70 claude.exe\r\n90 91 a\r\n91 90 b');
+  assert.deepEqual(hook.chain(80, parentOf), [80, 70, 60]);
+  assert.deepEqual(hook.chain(90, parentOf), [90, 91], 'a loop ends');
+  assert.deepEqual(hook.chain(1234, parentOf), []);
 });

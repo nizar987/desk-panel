@@ -43,7 +43,7 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var web: WKWebView!
     private var overPanel = false
     private var outTicks = 0 // trackMouse ticks since the last mouseout, for the once-a-second repeat
-    private var notch = false // the widget's NOTCH variant: the panel hangs from the very top, over the menu bar
+    private var notch = false // the widget's notch look (Settings tab): the panel hangs from the very top, over the menu bar
     private let locator = Locator()
     private let agenda = Agenda()
 
@@ -176,7 +176,9 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         }
         panel.setFrame(frame, display: true)
         web.frame = NSRect(x: -(full.width - frame.width) / 2, y: up ? 0 : frame.height - pageHeight, width: full.width, height: pageHeight)
-        web.evaluateJavaScript("document.documentElement.classList.toggle('dp-up', \(up))")
+        // The height the notch look keeps free at its top: the menu bar, or the notch where the menu bar hides itself.
+        let bar = max(full.maxY - screen.visibleFrame.maxY, screen.safeAreaInsets.top)
+        web.evaluateJavaScript("document.documentElement.classList.toggle('dp-up', \(up)); document.documentElement.style.setProperty('--dp-bar', '\(bar)px')")
     }
 
     // Keeps the panel in view: the edge it opens from stays inside the visible screen with room for the pill, and
@@ -225,7 +227,7 @@ final class Floater: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     }
 
     // Once a second: tells the bridge the panel is on screen (so it holds permission requests only while someone
-    // can answer them), and follows the widget's NOTCH setting, so it is set in one place (index.jsx).
+    // can answer them), and follows the notch look the widget shows, picked in its Settings tab.
     private func checkPanel() {
         web.evaluateJavaScript("document.querySelector('#\(widgetID) .panel')?.classList.contains('notch') ?? null") { [weak self] result, _ in
             MainActor.assumeIsolated {

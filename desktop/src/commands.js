@@ -1,9 +1,10 @@
 // The widget sends its actions as Übersicht shell commands (decide.sh, settings.sh, media.sh, ...). The desktop app has
 // no shell scripts, so this turns each command into what the script would have done: a POST to the bridge, a media
-// control, or nothing (the Mac-only ones). The checks are the scripts' own, so the same input passes or fails.
+// control, a terminal brought forward, or nothing (the Mac-only ones). The checks are the scripts' own, so the same input passes or fails.
 
 const REQ_ID = /^[a-f0-9]{16}$/;
-const PICKS = /^[0-9](,[0-9])*(;[0-9](,[0-9])*){0,3}$/;
+const PACKED = /^[A-Za-z0-9_-]+$/; // answers as base64url JSON, checked by the bridge
+const PIDS = /^\d{1,10}(,\d{1,10}){0,15}$/;
 const PILL = /^([a-z]+(,[a-z]+){0,6})?$/;
 const MEDIA_ACTS = new Set(['playpause', 'next', 'prev']);
 
@@ -15,11 +16,10 @@ export function words(cmd) {
   return out;
 }
 
-function decide([id, decision, picks]) {
+function decide([id, decision, answers]) {
   if (!REQ_ID.test(id || '')) return null;
   if (['allow', 'deny', 'terminal'].includes(decision)) return { path: 'decide', body: { id, decision } };
-  if (decision !== 'answer' || !PICKS.test(picks || '')) return null;
-  const answers = picks.split(';').map(q => q.split(',').map(Number));
+  if (decision !== 'answer' || !PACKED.test(answers || '')) return null;
   return { path: 'decide', body: { id, decision: 'answer', answers } };
 }
 
@@ -41,7 +41,7 @@ function settings([what, arg = '', value = '']) {
   return null;
 }
 
-// -> { bridge: { path, body } } | { media: { ctl, act } } | { none: true } | null (not a command the widget sends)
+// -> { bridge: { path, body } } | { media: { ctl, act } } | { focus: { pids } } | { none: true } | null (not a command the widget sends)
 export function toAction(cmd) {
   const [script, ...args] = words(String(cmd));
   switch (script) {
@@ -49,7 +49,9 @@ export function toAction(cmd) {
     case 'desk-panel.widget/settings.sh': { const b = settings(args); return b && { bridge: b }; }
     case 'desk-panel.widget/media.sh':
       return args.length === 2 && args[0] && MEDIA_ACTS.has(args[1]) ? { media: { ctl: args[0], act: args[1] } } : null;
-    case 'desk-panel.widget/focus.sh': // brings a Mac terminal tab forward; sessions here carry no app, so never sent
+    case 'desk-panel.widget/focus.sh': // by app and tty on the Mac, by process here
+      if (args[0] !== 'pids') return { none: true };
+      return PIDS.test(args[1] || '') ? { focus: { pids: args[1].split(',').map(Number) } } : null;
     case 'open': // reopens Dia on the Mac
       return { none: true };
     default:

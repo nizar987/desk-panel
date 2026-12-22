@@ -57,11 +57,13 @@ test('formatters and network speed', () => {
 });
 
 test('only safe terminal ids make a row clickable', () => {
-  assert.equal(L.focusable({ app: 'com.apple.Terminal', tty: 'ttys003' }), true);
-  assert.equal(L.focusable({ app: 'com.mitchellh.ghostty' }), true);
-  assert.equal(L.focusable({}), false);
-  assert.equal(L.focusable({ app: 'x; rm -rf ~' }), false);
-  assert.equal(L.focusable({ app: 'com.apple.Terminal', tty: '$(id)' }), false);
+  assert.equal(L.focusArgs({ app: 'com.apple.Terminal', tty: 'ttys003' }), 'com.apple.Terminal ttys003');
+  assert.equal(L.focusArgs({ app: 'com.mitchellh.ghostty' }), 'com.mitchellh.ghostty');
+  assert.equal(L.focusArgs({}), null);
+  assert.equal(L.focusArgs({ app: 'x; rm -rf ~' }), null);
+  assert.equal(L.focusArgs({ app: 'com.apple.Terminal', tty: '$(id)' }), null);
+  assert.equal(L.focusArgs({ pids: '412,88' }), 'pids 412,88');
+  assert.equal(L.focusArgs({ pids: '412;id' }), null);
 });
 
 test('activity history keeps the last HIST samples and apps sort by CPU then memory', () => {
@@ -90,7 +92,7 @@ test('usage limits: the fullest window wins, and from 90% Tawar is dizzy', () =>
   assert.deepEqual([300, 10080, 120].map(s => L.spanLabel(s)), ['5 jam', '7 hari', '2 jam']);
 });
 
-test('question picks: one choice replaces, many toggle; the spec feeds decide.sh', () => {
+test('question picks: one choice replaces, many toggle; typed answers go last; packed for the shell', () => {
   let sel = L.pick([], 1, 2, true);
   assert.deepEqual(sel, [[], [2]]);
   sel = L.pick(sel, 1, 0, true);
@@ -98,9 +100,13 @@ test('question picks: one choice replaces, many toggle; the spec feeds decide.sh
   assert.deepEqual(L.pick(sel, 1, 2, true), [[], [0]]);
   sel = L.pick(L.pick(sel, 0, 1, false), 0, 0, false);
   assert.deepEqual(sel, [[0], [0, 2]]);
-  assert.equal(L.pickSpec(sel), '0;0,2');
-  assert.equal(L.picksReady(sel, [{}, {}]), true);
-  assert.equal(L.picksReady([[0]], [{}, {}]), false);
+  const answers = L.answersFrom(sel, { 1: " it's `$(id)` é ✓ " }, [{}, {}]);
+  assert.deepEqual(answers, [[0], [0, 2, "it's `$(id)` é ✓"]]);
+  assert.equal(L.answered(answers), true);
+  assert.equal(L.answered(L.answersFrom([[0]], { 1: '  ' }, [{}, {}])), false);
+  const packed = L.packAnswers(answers);
+  assert.match(packed, /^[A-Za-z0-9_-]+$/);
+  assert.deepEqual(JSON.parse(Buffer.from(packed, 'base64url').toString('utf8')), answers);
 });
 
 test('pill picks: on and off in a fixed order, and no more than PILL_MAX', () => {

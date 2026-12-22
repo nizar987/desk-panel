@@ -153,9 +153,13 @@ export const askTitle = (tool, t = ID) => {
 // Diff line sign (from the bridge) -> CSS class. The sign itself stays visible, so colour is never the only cue.
 export const DIFF_CLASS = { '+': 'add', '-': 'del', ' ': 'ctx', '…': 'gap' };
 
-// A session row is clickable only with a safe terminal app id (and tty), because both go into a shell command.
-export const focusable = s =>
-  /^[A-Za-z0-9.-]{1,80}$/.test(String(s.app || '')) && (!s.tty || /^ttys\d{1,4}$/.test(String(s.tty)));
+// What focus.sh needs to bring a session's terminal forward, or null when the row is not clickable. Everything is
+// checked, because it goes into a shell command. Mac: app id and tty; Windows and Linux: the processes above the agent.
+export function focusArgs(s) {
+  if (/^\d{1,10}(,\d{1,10}){0,15}$/.test(String(s.pids || ''))) return `pids ${s.pids}`;
+  const ok = /^[A-Za-z0-9.-]{1,80}$/.test(String(s.app || '')) && (!s.tty || /^ttys\d{1,4}$/.test(String(s.tty)));
+  return ok ? `${s.app} ${s.tty || ''}`.trim() : null;
+}
 
 // Clock text: 15.19 in Indonesian, 15:19 in English.
 export const clock = (minutes, lang = 'id') =>
@@ -189,10 +193,17 @@ export function pick(sel, q, i, multi) {
   return Array.from({ length: Math.max(sel.length, q + 1) }, (_, k) => (k === q ? next : sel[k] || []));
 }
 
-export const picksReady = (sel, questions) => questions.every((_, k) => (sel[k] || []).length > 0);
+// Per question its picked options and, last, the typed answer: [[0], [1, 'my own words']].
+export const answersFrom = (sel, texts, questions) => questions.map((_, k) => {
+  const text = (texts[k] || '').trim();
+  return [...(sel[k] || []), ...(text ? [text] : [])];
+});
 
-// Picks -> the argument decide.sh takes: "0;1,2" (questions split by ';', options by ',').
-export const pickSpec = sel => sel.map(p => p.join(',')).join(';');
+export const answered = answers => answers.every(a => a.length > 0);
+
+// Answers -> the argument decide.sh takes: base64url JSON, whose letters need no quoting in a shell.
+export const packAnswers = answers => btoa(Array.from(new TextEncoder().encode(JSON.stringify(answers)), b => String.fromCharCode(b)).join(''))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 // Hijri date from the Umm al-Qura calendar, offline: { text, month } (month 9 is Ramadan). Kemenag fixes its months
 // by sighting, so its date can differ by a day. null where the engine lacks that calendar (Intl would quietly fall

@@ -49,7 +49,11 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis", "deb", "rpm", "appimage"],
+    "resources": {
+      "../../bridge/*.js": "bridge/",
+      "../install.mjs": "desktop/install.mjs"
+    },
     "category": "Productivity",
     "shortDescription": "Claude Code sessions, permission cards and the day, above every window",
     "icon": [

@@ -11,5 +11,6 @@ export async function run(cmd) {
   if (!a) throw new Error(`unknown command: ${cmd}`);
   if (a.bridge) return invoke('bridge_post', a.bridge);
   if (a.media) return invoke('media', a.media);
+  if (a.focus) return invoke('focus_terminal', a.focus);
   return '';
 }
