@@ -22,7 +22,7 @@ mkdir -p "$DIR/backup"
 chmod 700 "$DIR"
 [ -s "$DIR/token" ] || (umask 077 && openssl rand -hex 32 > "$DIR/token")
 chmod 600 "$DIR/token"
-cp "$HERE/bridge/server.js" "$HERE/bridge/desk-hook" "$HERE/bridge/agent-config.js" "$HERE/bridge/prayer.js" "$HERE/bridge/settings.js" "$HERE/bridge/quota.js" "$HERE/bridge/ci.js" "$DIR/"
+cp "$HERE/bridge/server.js" "$HERE/bridge/desk-hook" "$HERE/bridge/agent-config.js" "$HERE/bridge/prayer.js" "$HERE/bridge/settings.js" "$HERE/bridge/quota.js" "$HERE/bridge/ci.js" "$HERE/bridge/phone.js" "$HERE/bridge/cert.js" "$HERE/bridge/qr.js" "$DIR/"
 chmod +x "$DIR/desk-hook"
 
 # Adzan sounds may sit next to this script; the bridge only looks in $DIR.

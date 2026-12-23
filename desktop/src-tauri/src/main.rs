@@ -18,7 +18,7 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_notification::NotificationExt;
 
 // Only these bridge calls come from the panel; the rest of the bridge is for hooks and the app itself.
-const PANEL_POSTS: [&str; 4] = ["decide", "settings", "adzan", "focus"];
+const PANEL_POSTS: [&str; 5] = ["decide", "settings", "adzan", "focus", "phone"];
 const ADZAN_FILES: [&str; 2] = ["adzan.mp3", "adzan-subuh.mp3"];
 
 static KEEPER: bridge::Keeper = bridge::Keeper(Mutex::new(None));
@@ -44,9 +44,22 @@ fn panel(app: AppHandle, st: State<'_, Panel>) -> String {
     show_notices(&app, &state, &st.seen_notice);
     let mut data = lock(&st.stats).sample();
     data["music"] = media::now_playing();
+    if state["phone"]["on"] == true {
+        feed_phones(&data);
+    }
     data["mediaHint"] = Value::Null;
     data["bridge"] = state;
     data.to_string()
+}
+
+// Phones get this computer's numbers through the bridge, which answers "<act> <player>" when a music button was pressed on one.
+fn feed_phones(data: &Value) {
+    let answer = bridge::post("computer", data, 500).unwrap_or_default();
+    if let Some((act, ctl)) = answer.split_once(' ') {
+        if let Err(e) = media::control(ctl, act) {
+            eprintln!("desk panel: music button from a phone failed: {e}");
+        }
+    }
 }
 
 // The bridge's notifications (it cannot show them itself here). Ones already there when the app starts are skipped.

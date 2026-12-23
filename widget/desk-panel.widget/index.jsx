@@ -6,6 +6,7 @@ import { Prayers, Settings } from './lib/prayers.jsx';
 import { Activity } from './lib/activity.jsx';
 import { Today } from './lib/agenda.jsx';
 import { CI, CiSetup } from './lib/ci.jsx';
+import { PhoneSetup } from './lib/phone.jsx';
 
 // ---- Settings: change, save, and Übersicht reloads the widget ----
 const MODE = 'minimal'; // 'minimal' = pill that grows to the full panel on hover, 'penuh' = always the full panel
@@ -81,8 +82,8 @@ export function updateState(ev, prev) {
       const pokes = [...prev.pokes.filter(t => now - t < 1000), now];
       return pokes.length >= 3 ? { ...prev, pokes: [], reaction: react('pusing', 2500) } : { ...prev, pokes, reaction: react('kesal', 900) };
     }
-    case 'ANSWER':
-      return { ...prev, open: false, picks: initialState.picks, reaction: { allow: react('angguk', 1400), answer: react('angguk', 1400), deny: react('geleng', 1400) }[ev.decision] || prev.reaction };
+    case 'ANSWER': // the picks stay: they belong to this request's id, and are needed again when sending fails
+      return { ...prev, open: false, reaction: { allow: react('angguk', 1400), answer: react('angguk', 1400), deny: react('geleng', 1400) }[ev.decision] || prev.reaction };
     // A single-choice question takes one answer: picking an option drops the typed one, and typing drops the pick.
     case 'PICK': {
       const { sel, texts } = prev.picks.id === ev.id ? prev.picks : initialState.picks;
@@ -113,7 +114,7 @@ const gb = b => Math.round(b / 1e9);
 
 const REQ_ID = /^[a-f0-9]{16}$/;
 
-function Question({ req, count, now, picks, dispatch, t }) {
+export function Question({ req, count, now, picks, dispatch, t }) {
   const { sel, texts } = picks.id === req.id ? picks : initialState.picks;
   const answers = L.answersFrom(sel, texts, req.questions);
   const send = decision => {
@@ -158,7 +159,7 @@ function Question({ req, count, now, picks, dispatch, t }) {
   );
 }
 
-function Quota({ quota, now, lang, t }) {
+export function Quota({ quota, now, lang, t }) {
   if (!Array.isArray(quota) || !quota.length) return null;
   return (
     <div className="sec">
@@ -187,7 +188,7 @@ function Quota({ quota, now, lang, t }) {
   );
 }
 
-function Ask({ req, count, now, open, dispatch, t }) {
+export function Ask({ req, count, now, open, dispatch, t }) {
   const answer = decision => {
     if (!REQ_ID.test(req.id)) return;
     run(`desk-panel.widget/decide.sh ${req.id} ${decision}`).catch(() => {});
@@ -224,7 +225,7 @@ function Ask({ req, count, now, open, dispatch, t }) {
   );
 }
 
-function Sessions({ bridge, t }) {
+export function Sessions({ bridge, t }) {
   if (!bridge) return <div className="sec"><h2>{t('sessions')}</h2><div className="empty warn">{t('bridgeNotRunning')}</div></div>;
   const list = L.sortSessions(bridge.sessions);
   if (!list.length) return <div className="sec"><h2>{t('sessions')}</h2><div className="empty">{t('noSessions')}</div></div>;
@@ -266,12 +267,27 @@ const ICONS = {
   next: 'M8.4 1.5H10v9H8.4zM1.5 1.5v9L7.6 6z',
 };
 
-function Stats({ data, rates, t }) {
+export function Music({ music, t }) {
+  return (
+    <div className="np">♪ <div><b>{music.title}</b>{music.artist && ` · ${music.artist}`} <span className="mute">({music.app})</span></div>
+      <span className="ctl">
+        {[['prev', ICONS.prev], [music.playing ? 'pause' : 'play', music.playing ? ICONS.pause : ICONS.play], ['next', ICONS.next]].map(([act, d]) => (
+          <button key={act} aria-label={t(act)} title={t(act)}
+            onClick={() => run(`desk-panel.widget/media.sh '${music.ctl}' ${act === 'play' || act === 'pause' ? 'playpause' : act}`).catch(() => {})}>
+            <svg viewBox="0 0 12 12" aria-hidden="true"><path d={d} /></svg>
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+export function Stats({ data, rates, title, t }) {
   const { cpu, mem, disk, batt, music } = data;
   const used = disk.total - disk.free;
   return (
     <div className="sec">
-      <h2>{t('thisMac')}</h2>
+      <h2>{title || t('thisMac')}</h2>
       {cpu !== null && <Bar label="CPU" pct={cpu} value={`${cpu}%`} />}
       {mem.used !== null && <Bar label="RAM" pct={(mem.used / mem.total) * 100} value={`${gib(mem.used)} / ${gib(mem.total)} GB`} />}
       {disk.total !== null && <Bar label="Disk" pct={(used / disk.total) * 100} value={`${gb(used)} / ${gb(disk.total)} GB`} />}
@@ -287,18 +303,7 @@ function Stats({ data, rates, t }) {
           <button className="fix" onClick={() => run('open "$HOME/Applications/Dia Panel.app"').catch(() => {})}>{t('diaReopen')}</button>
         </div>
       )}
-      {music && (
-        <div className="np">♪ <div><b>{music.title}</b>{music.artist && ` · ${music.artist}`} <span className="mute">({music.app})</span></div>
-          <span className="ctl">
-            {[['prev', ICONS.prev], [music.playing ? 'pause' : 'play', music.playing ? ICONS.pause : ICONS.play], ['next', ICONS.next]].map(([act, d]) => (
-              <button key={act} aria-label={t(act)} title={t(act)}
-                onClick={() => run(`desk-panel.widget/media.sh '${music.ctl}' ${act === 'play' || act === 'pause' ? 'playpause' : act}`).catch(() => {})}>
-                <svg viewBox="0 0 12 12" aria-hidden="true"><path d={d} /></svg>
-              </button>
-            ))}
-          </span>
-        </div>
-      )}
+      {music && <Music music={music} t={t} />}
     </div>
   );
 }
@@ -370,7 +375,8 @@ export function render(state, dispatch) {
   // Stays full while a permission waits or an adzan plays, so their buttons are always in reach.
   // Shrinking by hand wins until the pointer comes back or a new permission request arrives.
   // `hold` also tells the floating window not to shrink the panel on a click elsewhere; the – button still does.
-  const hold = pending.length > 0 || Boolean(prayer && prayer.playing);
+  const pairing = Boolean(bridge && bridge.phone && bridge.phone.pairing); // both hands are on the phone: keep the QR code up
+  const hold = pending.length > 0 || pairing || Boolean(prayer && prayer.playing);
   const full = MODE !== 'minimal' || (!state.min && (state.hover || now - state.leftAt < COLLAPSE_MS || hold));
   const tab = prayer && prayer.playing ? 'main' : state.tab; // the adzan stop button lives on the main tab
   const reaction = state.reaction && state.reaction.until > now ? state.reaction : null;
@@ -421,13 +427,14 @@ export function render(state, dispatch) {
         {full && tab === 'main' && <Prayers prayer={prayer} now={now} lang={lang} t={t} />}
         {full && tab === 'main' && data && <Stats data={data} rates={state.rates} t={t} />}
         {full && tab === 'settings' && data && <Settings lang={lang} prayer={prayer} notch={bridge ? bridge.notch : null} pill={state.pill} t={t} dispatch={dispatch} />}
+        {full && tab === 'settings' && bridge && <PhoneSetup phone={bridge.phone} now={now} t={t} />}
         {full && tab === 'settings' && bridge && <CiSetup setup={bridge.ciSetup} t={t} />}
       </section>
     </div>
   );
 }
 
-const CSS = `
+export const CSS = `
 .dp{--ink:#F5EFE6;--mute:rgba(245,239,230,.62);--line:rgba(255,255,255,.09);--crust:#C98A4B;--crumb:#F6E3C1;--face:#3B2A20;--blush:#F2A5A0;
   --wait:#F5B54A;--work:#7CC4FF;--done:#8BD17C;--you:#D9CFC2;--hot:#FF6B5E;
   color:var(--ink);font:13px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;-webkit-font-smoothing:antialiased}
@@ -552,9 +559,12 @@ button.row:focus-visible{outline:2px solid var(--work);outline-offset:-2px}
 .seg button+button{border-left:1px solid rgba(255,255,255,.18)}
 .seg button[aria-pressed="true"]{background:var(--crumb);color:#2a1d14}
 .seg button:focus-visible{outline:2px solid var(--work);outline-offset:-2px}
-.row-end{display:inline-flex;align-items:center;gap:10px}
+.row-end{display:inline-flex;flex:none;align-items:center;gap:10px;white-space:nowrap}
 .pg{display:grid;grid-template-columns:64px 1fr;gap:8px;align-items:start;padding:3px 0}
 .pg .l{color:var(--mute);font-size:12px;line-height:26px}
+.pair{display:grid;grid-template-columns:168px minmax(0,1fr);gap:12px;align-items:center;margin-top:8px;line-height:1.45}
+.pair svg{display:block;width:100%;border-radius:8px}
+.ell{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .cred+.cred{margin-top:6px}
 .cred .ok{color:var(--done);font-size:12px}

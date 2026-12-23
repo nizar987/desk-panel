@@ -65,7 +65,7 @@ const ID = {
   pickMany: 'Boleh pilih lebih dari satu',
   sendAnswer: 'Kirim jawaban',
   ownAnswer: 'Tulis jawaban lain',
-  quota: 'Sisa kuota',
+  quota: 'Sisa kuota', noQuota: 'Belum ada data kuota dari komputer.',
   ci: 'CI', ciRuns: n => `${n} run`, ciMore: n => `${n} run lagi`, ago: d => `${d} lalu`,
   ci_failed: 'Gagal', ci_running: 'Berjalan', ci_queued: 'Antre', ci_cancelled: 'Dibatalkan', ci_success: 'Lulus',
   ciNoToken: 'Belum terhubung. Isi token di tab Pengaturan, atau jalankan gh auth login untuk GitHub.',
@@ -96,6 +96,12 @@ const ID = {
   focusStart: 'Mulai fokus',
   focusPill: m => `Fokus ${m}m`, breakPill: m => `Istirahat ${m}m`,
   pi_meeting: 'Agenda berikutnya', pi_focus: 'Timer fokus',
+  computer: 'Komputer', cancel: 'Batal',
+  phone: 'HP', phoneAccess: 'Akses dari HP', phonePair: 'Sambungkan HP', phoneRevoke: 'Cabut', phoneActive: 'Sedang dibuka',
+  phoneHint: 'Buka panel ini dari aplikasi Desk panel di HP, lewat WiFi yang sama. HP yang tersambung bisa menjawab permintaan izin.',
+  phoneScan: 'Pindai dari aplikasi Desk panel di HP.', phoneValid: d => `Berlaku ${d} lagi, untuk satu HP`, phoneQr: 'Kode QR untuk menyambungkan HP',
+  phone_port: 'Port untuk HP sedang dipakai program lain. Dicoba lagi otomatis.', phone_failed: 'Akses dari HP gagal dinyalakan. Dicoba lagi otomatis.',
+  'phone_no-network': 'Komputer belum tersambung ke WiFi atau jaringan lokal.', phone_full: 'Sudah 10 HP tersambung. Cabut salah satu dulu.',
 };
 
 const EN = {
@@ -163,7 +169,7 @@ const EN = {
   pickMany: 'You can pick more than one',
   sendAnswer: 'Send answer',
   ownAnswer: 'Type another answer',
-  quota: 'Usage limits',
+  quota: 'Usage limits', noQuota: 'The computer has no usage data yet.',
   ci: 'CI', ciRuns: n => `${n} run${n === 1 ? '' : 's'}`, ciMore: n => `${n} more run${n === 1 ? '' : 's'}`, ago: d => `${d} ago`,
   ci_failed: 'Failed', ci_running: 'Running', ci_queued: 'Queued', ci_cancelled: 'Cancelled', ci_success: 'Passed',
   ciNoToken: 'Not connected. Add a token in the Settings tab, or run gh auth login for GitHub.',
@@ -194,6 +200,12 @@ const EN = {
   focusStart: 'Start focus',
   focusPill: m => `Focus ${m}m`, breakPill: m => `Break ${m}m`,
   pi_meeting: 'Next event', pi_focus: 'Focus timer',
+  computer: 'Computer', cancel: 'Cancel',
+  phone: 'Phone', phoneAccess: 'Phone access', phonePair: 'Connect a phone', phoneRevoke: 'Remove', phoneActive: 'Open now',
+  phoneHint: 'Open this panel in the Desk panel app on your phone, over the same WiFi. A connected phone can answer permission requests.',
+  phoneScan: 'Scan this in the Desk panel app on your phone.', phoneValid: d => `Works for ${d}, for one phone`, phoneQr: 'QR code to connect a phone',
+  phone_port: 'Another program is using the port for phones. Trying again on its own.', phone_failed: 'Phone access could not start. Trying again on its own.',
+  'phone_no-network': 'The computer is not on WiFi or a local network.', phone_full: '10 phones are connected already. Remove one first.',
 };
 
 export const LANGS = { id: ID, en: EN };

@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const { addHooks, removeHooks } = createRequire(import.meta.url)(path.join(ROOT, 'bridge/agent-config.js'));
 const DIR = process.env.DESK_PANEL_DIR || path.join(os.homedir(), '.desk-panel');
-const BRIDGE_FILES = ['server.js', 'agent-config.js', 'prayer.js', 'settings.js', 'quota.js', 'ci.js', 'desk-hook.js'];
+const BRIDGE_FILES = ['server.js', 'agent-config.js', 'prayer.js', 'settings.js', 'quota.js', 'ci.js', 'phone.js', 'cert.js', 'qr.js', 'desk-hook.js'];
 const SOUNDS = ['adzan.mp3', 'adzan-subuh.mp3'];
 // Forward slashes: the hook command is run by bash (Git Bash), cmd or PowerShell, and all of them take these.
 const slash = p => p.split(path.sep).join('/');

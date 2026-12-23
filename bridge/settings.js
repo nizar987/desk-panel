@@ -11,7 +11,7 @@ const PILL_ITEMS = ['status', 'quota', 'ci', 'prayer', 'meeting', 'focus', 'musi
 const PILL_MAX = 7;
 const PILL_DEFAULT = ['status', 'quota', 'prayer', 'music', 'cpu', 'batt'];
 const DEFAULTS = {
-  lang: 'id', city: 'Jakarta', lat: -6.2088, lon: 106.8456, autoLocation: true, adzan: true, notch: false, pill: PILL_DEFAULT,
+  lang: 'id', city: 'Jakarta', lat: -6.2088, lon: 106.8456, autoLocation: true, adzan: true, notch: false, phone: false, pill: PILL_DEFAULT,
   ciRepos: [], gitlabHost: '', gitlabToken: '', githubToken: '',
 };
 const MAX_CI_REPOS = 20;
@@ -44,6 +44,7 @@ function clean(raw) {
     autoLocation: typeof r.autoLocation === 'boolean' ? r.autoLocation : DEFAULTS.autoLocation,
     adzan: typeof r.adzan === 'boolean' ? r.adzan : DEFAULTS.adzan,
     notch: typeof r.notch === 'boolean' ? r.notch : DEFAULTS.notch, // Mac: the panel hangs from the top edge, joined to the notch
+    phone: typeof r.phone === 'boolean' ? r.phone : DEFAULTS.phone, // the listener for the phone app (bridge/phone.js)
     pill: pillList(r.pill) || DEFAULTS.pill,
     // CI (bridge/ci.js): extra repos to follow ("<remote>" or "<remote>#<branch>"), a self-hosted GitLab, the tokens.
     ciRepos: Array.isArray(r.ciRepos) ? r.ciRepos.filter(v => typeof v === 'string' && v.length <= 300).slice(0, MAX_CI_REPOS) : [],
@@ -103,6 +104,8 @@ const TEXT = {
     backBody: 'Mulai fokus lagi dari panel kalau sudah siap.',
     ciFailedTitle: repo => `CI gagal: ${repo}`,
     ciPassedTitle: repo => `CI lulus: ${repo}`,
+    phoneTitle: 'HP baru tersambung',
+    phoneBody: name => `${name} bisa melihat panel dan menjawab izin. Bukan kamu? Cabut di tab Pengaturan.`,
   },
   en: {
     noFolder: 'no folder',
@@ -128,6 +131,8 @@ const TEXT = {
     backBody: 'Start focusing again from the panel when you are ready.',
     ciFailedTitle: repo => `CI failed: ${repo}`,
     ciPassedTitle: repo => `CI passed: ${repo}`,
+    phoneTitle: 'A phone is connected',
+    phoneBody: name => `${name} can see the panel and answer permissions. Not you? Remove it in the Settings tab.`,
   },
 };
 

@@ -6,3 +6,6 @@ node_modules/
 desktop/dist/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
+mobile/dist/
+mobile/src-tauri/target/
+mobile/src-tauri/gen/schemas/

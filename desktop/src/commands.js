@@ -24,6 +24,7 @@ function decide([id, decision, answers]) {
 }
 
 const TOKEN = /^[A-Za-z0-9_.+=:\/-]{8,512}$/; // same as bridge/settings.js
+const PHONE_ID = /^[A-Za-z0-9_-]{8}$/;
 const HOSTNAME = /^[a-z0-9.-]{1,253}(:[0-9]{1,5})?$/;
 
 function settings([what, arg = '', value = '']) {
@@ -35,6 +36,9 @@ function settings([what, arg = '', value = '']) {
   if (what === 'pill') return PILL.test(arg) ? { path: 'settings', body: { pill: arg ? arg.split(',') : [] } } : null;
   if (key === 'lang id' || key === 'lang en') return { path: 'settings', body: { lang: arg } };
   if (key === 'adzan on' || key === 'adzan off') return { path: 'settings', body: { adzan: arg === 'on' } };
+  if (key === 'phone on' || key === 'phone off') return { path: 'settings', body: { phone: arg === 'on' } };
+  if (key === 'phone pair' || key === 'phone cancel') return { path: 'phone', body: { action: arg } };
+  if (key === 'phone revoke') return PHONE_ID.test(value) ? { path: 'phone', body: { action: arg, id: value } } : null;
   if (key === 'stop ' || key === 'test ') return { path: 'adzan', body: { action: what } };
   if (key === 'test fajr') return { path: 'adzan', body: { action: 'test', prayer: 'fajr' } };
   if (key === 'focus start' || key === 'focus stop') return { path: 'focus', body: { action: arg } };

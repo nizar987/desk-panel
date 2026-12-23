@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Desk panel bridge: tracks AI agent sessions and holds permission requests until the panel answers.
+// Phones get a listener of their own, off by default (phone.js).
 // Security: listens on 127.0.0.1 only, needs the token in ~/.desk-panel/token, rejects any request that has an
 // Origin header, and never approves by itself: every fallback answers empty, so the agent shows its own prompt.
 'use strict';
@@ -13,9 +14,11 @@ const { LANGS, TOKEN: API_TOKEN, gitlabHostOf, inRange, pillList, shown, store, 
 const { NAMES, schedule, nextPrayer, duePrayer } = require('./prayer.js');
 const { claudeWindows, usageWindows, accessTokenOf, codexReader, current } = require('./quota.js');
 const { createCi } = require('./ci.js');
+const { createPhones } = require('./phone.js');
 
 const DIR = process.env.DESK_PANEL_DIR || path.join(os.homedir(), '.desk-panel');
 const PORT = Number(process.env.DESK_PANEL_PORT) || 47821;
+const PHONE_PORT = Number(process.env.DESK_PANEL_PHONE_PORT) || 47822;
 const NOTIFY = process.env.DESK_PANEL_NOTIFY !== '0';
 const PANEL_IDLE_MS = Number(process.env.DESK_PANEL_IDLE_MS) || 10_000; // panel counts as gone after this long without polling
 const DONE_TTL_MS = 5 * 60_000;
@@ -60,6 +63,9 @@ const FOCUS_MS = Number(process.env.DESK_PANEL_FOCUS_MS) || 25 * 60_000; // focu
 const BREAK_MS = Number(process.env.DESK_PANEL_BREAK_MS) || 5 * 60_000;
 const CALENDAR_STALE_MS = 5 * 60_000; // the floating window sends the next event every minute
 const MAX_TITLE = 60;
+const MEDIA_ACTS = ['playpause', 'next', 'prev'];
+const COMPUTER_STALE_MS = 10_000;
+const NO_COMPUTER = { cpu: null, mem: { used: null, total: null }, disk: { total: null, free: null }, net: null, batt: null, music: null, apps: [] };
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 
 const TOKEN = Buffer.from(fs.readFileSync(path.join(DIR, 'token'), 'utf8').trim());
@@ -91,12 +97,15 @@ const ciReader = createCi();
 let ci = null; // { status, runs } from the last read, or null when no open session is in a GitHub or GitLab repo
 let ciAt = 0;
 let ciBusy = false;
+let computer = { data: NO_COMPUTER, at: 0 }; // this computer's numbers and music, from the panel while phones are on
+let mediaAct = null; // a music button pressed on a phone, for the panel to carry out
 
 const oneLine = s => String(s).replace(/\s+/g, ' ').trim().slice(0, 80);
 const projectOf = cwd => path.basename(String(cwd || '')) || t('noFolder');
 const hasPending = sid => [...pending.values()].some(r => r.sessionId === sid);
 // Someone can see the panel: the widget polls, and in floating mode the floating window is up too.
-const panelSeen = now => now - lastPoll <= PANEL_IDLE_MS && (!floatMode || now - lastAlive <= PANEL_IDLE_MS);
+const panelSeen = now => (now - lastPoll <= PANEL_IDLE_MS && (!floatMode || now - lastAlive <= PANEL_IDLE_MS))
+  || now - phones.lastSeen() <= PANEL_IDLE_MS; // a phone with the app open shows the request too
 
 function activity(tool, input) {
   if (input && typeof input.command === 'string') return `${tool}: ${oneLine(input.command)}`;
@@ -207,8 +216,8 @@ function onStatusEvent(ev) {
   }
 }
 
-function log(r, decision, reason) {
-  const line = JSON.stringify({ time: new Date().toISOString(), agent: r.agent, project: r.project, tool: r.tool, request: r.detail, decision, reason });
+function log(r, decision, reason, phone) {
+  const line = JSON.stringify({ time: new Date().toISOString(), agent: r.agent, project: r.project, tool: r.tool, request: r.detail, decision, reason, ...(phone ? { phone } : {}) });
   fs.appendFile(path.join(DIR, 'decisions.log'), `${line}\n`, { mode: 0o600 }, err => err && console.error('log failed:', err.message));
 }
 
@@ -269,12 +278,13 @@ function answersOf(questions, picks) {
   return out;
 }
 
-// decision: 'allow' | 'deny' | 'terminal' | 'answer'. Only 'allow' and 'answer' approve, and only the panel sends them.
-function finish(id, decision, reason, answers) {
+// decision: 'allow' | 'deny' | 'terminal' | 'answer'. Only 'allow' and 'answer' approve, and only the panel or a paired phone
+// (its name goes in the log) sends them.
+function finish(id, decision, reason, answers, phone) {
   const r = pending.get(id);
   if (!r) return false;
   pending.delete(id);
-  log(r, decision, answers ? JSON.stringify(answers) : reason);
+  log(r, decision, answers ? JSON.stringify(answers) : reason, phone);
   const verdict = {
     allow: { behavior: 'allow' },
     deny: { behavior: 'deny', message: t('deniedMessage') },
@@ -467,6 +477,7 @@ function sweep() {
   announcePrayers(now);
   if (adzan && !adzan.child && now - adzan.at > ADZAN_MAX_MS) stopAdzan();
   tickFocus(now);
+  phones.sync(settings.load().phone);
   if (!panelSeen(now)) [...pending.keys()].forEach(id => finish(id, 'terminal', 'panel tidak aktif'));
   [...pending.values()].filter(r => now - r.notifiedAt >= RENOTIFY_MS).forEach(notify);
   sessions = new Map([...sessions].filter(([id, s]) => hasPending(id)
@@ -481,10 +492,16 @@ function ciSetup(githubToken, gitlabToken, gitlabHost) {
   return { github: from(githubToken, via.github), gitlab: from(gitlabToken, via.gitlab), gitlabHost };
 }
 
+// The /state a phone gets: no tokens' whereabouts, terminals, notices or pairing code, and nothing new by accident.
+function phoneState() {
+  const { now, lastDoneAt: doneAt, lang, sessions: list, pending: asks, prayer, quota, focus: timer, focusPlan, calendar: events, ci: runs } = state();
+  return { now, lastDoneAt: doneAt, lang, sessions: list.map(({ tty, app, pids, ...s }) => s), pending: asks, prayer: { ...prayer, sound: null }, quota, focus: timer, focusPlan, calendar: events, ci: runs };
+}
+
 function state() {
   const list = [...pending.values()].sort((a, b) => a.createdAt - b.createdAt).map(({ res, notifiedAt, input, ...r }) => r);
   const now = Date.now();
-  const { lang, pill, notch, githubToken, gitlabToken, gitlabHost } = settings.load();
+  const { lang, pill, notch, phone, githubToken, gitlabToken, gitlabHost } = settings.load();
   if (now - codexAt >= CODEX_EVERY_MS) { codexAt = now; codexQuota = readCodex(); } // only while the panel asks
   if (now - usageAt >= USAGE_EVERY_MS) { usageAt = now; readUsage(); }
   readCi(now);
@@ -495,7 +512,7 @@ function state() {
   const timer = focus && { ...focus, length: focus.phase === 'focus' ? FOCUS_MS : BREAK_MS };
   return { now, lastDoneAt, lang, pill, notch: MAC ? notch : null, sessions: [...sessions.values()].map(({ cwd, ...s }) => s), pending: list, prayer: prayerState(now), quota,
     focus: timer, focusPlan: [FOCUS_MS, BREAK_MS], calendar: calendarState(now), notices, ci,
-    ciSetup: ciSetup(githubToken, gitlabToken, gitlabHost) };
+    ciSetup: ciSetup(githubToken, gitlabToken, gitlabHost), phone: phones.state(phone, now) };
 }
 
 function readJson(req) {
@@ -527,6 +544,47 @@ const send = (res, code, body) => {
   res.end(JSON.stringify(body));
 };
 
+// An answer from the panel, or from a paired phone (its name) -> [status, body]
+function decide({ id, decision, answers }, phone) {
+  if (!['allow', 'deny', 'terminal', 'answer'].includes(decision)) return [400, { error: 'bad decision' }];
+  const r = pending.get(String(id));
+  if (!r) return [404, { error: 'unknown request' }];
+  // A question is answered or sent to the terminal; a plain "allow" would leave the agent without an answer.
+  if (r.questions ? !['answer', 'terminal'].includes(decision) : decision === 'answer') return [400, { error: 'bad decision' }];
+  const picked = decision === 'answer' ? answersOf(r.questions, unpack(answers)) : null;
+  if (decision === 'answer' && !picked) return [400, { error: 'bad answers' }];
+  finish(r.id, decision, phone ? 'phone' : 'panel', picked, phone);
+  return [200, { ok: true }];
+}
+
+function setFocus({ action }) {
+  if (action === 'start') focus = { phase: 'focus', endsAt: Date.now() + FOCUS_MS };
+  else if (action === 'stop') focus = null;
+  else return [400, { error: 'bad action' }];
+  return [200, { ok: true }];
+}
+
+// Everything a paired phone may do; anything else on the bridge (settings, tokens, hooks) is out of its reach.
+async function fromPhone(phone, method, pathname, body) {
+  const now = Date.now();
+  const data = now - computer.at <= COMPUTER_STALE_MS ? computer.data : NO_COMPUTER;
+  if (method === 'GET' && pathname === '/panel') return [200, { ...data, mediaHint: null, bridge: phoneState() }];
+  if (method !== 'POST') return [404, { error: 'not found' }];
+  if (pathname === '/decide') return decide(await body(), phone.name);
+  if (pathname === '/focus') return setFocus(await body());
+  if (pathname === '/adzan') return (await body()).action === 'stop' ? [200, { ok: stopAdzan() }] : [400, { error: 'bad action' }];
+  if (pathname === '/media') {
+    const { act } = await body();
+    if (!MEDIA_ACTS.includes(act)) return [400, { error: 'bad action' }];
+    if (!data.music || typeof data.music.ctl !== 'string') return [404, { error: 'nothing is playing' }];
+    mediaAct = { act, ctl: data.music.ctl, at: now }; // the player the phone was shown; the phone cannot name one
+    return [200, { ok: true }];
+  }
+  return [404, { error: 'not found' }];
+}
+
+const phones = createPhones({ dir: DIR, port: PHONE_PORT, readJson, handle: fromPhone, onPaired: name => alert(t('phoneTitle'), t('phoneBody', name), 'Glass') });
+
 async function handle(req, res) {
   if ('origin' in req.headers || !HOSTS.has(req.headers.host) || !authorized(req)) return send(res, 403, { error: 'forbidden' });
   const url = new URL(req.url, 'http://127.0.0.1');
@@ -540,6 +598,25 @@ async function handle(req, res) {
     lastAlive = Date.now();
     return send(res, 200, { ok: true });
   }
+  // From the panel, every second while phones are on: this computer's numbers. The answer is "<act> <player>" when a
+  // phone pressed a music button, given out once: the panel may run in two places, and it is the one that may control players.
+  if (req.method === 'POST' && url.pathname === '/computer') {
+    const body = await readJson(req);
+    const now = Date.now();
+    computer = { data: Object.fromEntries(Object.keys(NO_COMPUTER).map(k => [k, body[k] ?? NO_COMPUTER[k]])), at: now };
+    const todo = mediaAct && now - mediaAct.at <= COMPUTER_STALE_MS ? `${mediaAct.act} ${mediaAct.ctl}` : '';
+    mediaAct = null;
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end(todo);
+  }
+  // From the Settings tab: show a QR code, take it away, or cut a phone off.
+  if (req.method === 'POST' && url.pathname === '/phone') {
+    const { action, id } = await readJson(req);
+    if (action === 'pair') return send(res, 200, { ok: Boolean(phones.invite()) });
+    if (action === 'cancel') { phones.cancel(); return send(res, 200, { ok: true }); }
+    if (action === 'revoke') return phones.revoke(String(id)) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'unknown phone' });
+    return send(res, 400, { error: 'bad action' });
+  }
   if (req.method === 'POST' && url.pathname === '/hook') {
     const q = url.searchParams;
     const ev = { ...(await readJson(req)), agent: AGENTS[q.get('agent')] || 'Claude', tty: q.get('tty'), app: q.get('app'), pids: q.get('pids') };
@@ -549,16 +626,7 @@ async function handle(req, res) {
     return res.end();
   }
   if (req.method === 'POST' && url.pathname === '/decide') {
-    const { id, decision, answers } = await readJson(req);
-    if (!['allow', 'deny', 'terminal', 'answer'].includes(decision)) return send(res, 400, { error: 'bad decision' });
-    const r = pending.get(String(id));
-    if (!r) return send(res, 404, { error: 'unknown request' });
-    // A question is answered or sent to the terminal; a plain "allow" would leave the agent without an answer.
-    if (r.questions ? !['answer', 'terminal'].includes(decision) : decision === 'answer') return send(res, 400, { error: 'bad decision' });
-    const picked = decision === 'answer' ? answersOf(r.questions, unpack(answers)) : null;
-    if (decision === 'answer' && !picked) return send(res, 400, { error: 'bad answers' });
-    finish(r.id, decision, 'panel', picked);
-    return send(res, 200, { ok: true });
+    return send(res, ...decide(await readJson(req)));
   }
   // From desk-hook run as Claude Code's status line: the JSON Claude Code gives that command.
   if (req.method === 'POST' && url.pathname === '/quota') {
@@ -571,15 +639,18 @@ async function handle(req, res) {
     if ('lang' in body && !LANGS.includes(body.lang)) return send(res, 400, { error: 'bad lang' });
     if ('adzan' in body && typeof body.adzan !== 'boolean') return send(res, 400, { error: 'bad adzan' });
     if ('notch' in body && typeof body.notch !== 'boolean') return send(res, 400, { error: 'bad notch' });
+    if ('phone' in body && typeof body.phone !== 'boolean') return send(res, 400, { error: 'bad phone' });
     if ('pill' in body && !pillList(body.pill)) return send(res, 400, { error: 'bad pill' });
     // '' clears a token or the host: GitHub then goes back to `gh auth token`, GitLab to gitlab.com.
     for (const k of ['githubToken', 'gitlabToken']) if (k in body && !(body[k] === '' || API_TOKEN.test(body[k]))) return send(res, 400, { error: `bad ${k}` });
     if ('gitlabHost' in body && !(body.gitlabHost === '' || gitlabHostOf(body.gitlabHost))) return send(res, 400, { error: 'bad gitlabHost' });
     if (body.gitlabHost) body.gitlabHost = gitlabHostOf(body.gitlabHost);
-    const keys = ['lang', 'adzan', 'notch', 'pill', 'githubToken', 'gitlabToken', 'gitlabHost'];
+    const keys = ['lang', 'adzan', 'notch', 'phone', 'pill', 'githubToken', 'gitlabToken', 'gitlabHost'];
     const patch = Object.fromEntries(keys.filter(k => k in body).map(k => [k, body[k]]));
     if (['githubToken', 'gitlabToken', 'gitlabHost'].some(k => k in patch)) ciAt = 0; // read CI with it at the next poll
-    return send(res, 200, shown(settings.save(patch)));
+    const saved = settings.save(patch);
+    if ('phone' in patch) phones.sync(saved.phone);
+    return send(res, 200, shown(saved));
   }
   // From the floating window: where the Mac is now (rounded to about 1 km), or why it cannot tell.
   if (req.method === 'POST' && url.pathname === '/location') {
@@ -594,11 +665,7 @@ async function handle(req, res) {
     return send(res, 200, { saved: true });
   }
   if (req.method === 'POST' && url.pathname === '/focus') {
-    const { action } = await readJson(req);
-    if (action === 'start') focus = { phase: 'focus', endsAt: Date.now() + FOCUS_MS };
-    else if (action === 'stop') focus = null;
-    else return send(res, 400, { error: 'bad action' });
-    return send(res, 200, { ok: true });
+    return send(res, ...setFocus(await readJson(req)));
   }
   // From the floating window: the next calendar event in the coming 12 hours, or why it cannot read the calendar.
   if (req.method === 'POST' && url.pathname === '/calendar') {
@@ -623,6 +690,7 @@ http.createServer((req, res) => handle(req, res).catch(err => {
   if (!res.headersSent) send(res, 400, { error: 'bad request' });
 })).listen(PORT, '127.0.0.1', () => console.error(`desk panel bridge on 127.0.0.1:${PORT}`));
 setInterval(sweep, 1000);
+phones.sync(settings.load().phone);
 // launchd stops the bridge with SIGTERM; take the adzan player down with it.
 process.on('SIGTERM', () => { stopAdzan(); process.exit(0); });
 // The Windows/Linux app holds our stdin open: when it ends, even killed by an update, so do we. Else the next app would

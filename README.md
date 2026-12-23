@@ -82,6 +82,31 @@ To make a release, set the new version in `desktop/src-tauri/tauri.conf.json` an
 
 </details>
 
+## Connect an Android phone
+
+While it is open, the phone app shows the panel as Tawar's room, and can answer permission requests. The things in the room are the menu: the clock opens the day, the jar your usage limits, and the computer its CI and stats. The phone and the computer must be on the same WiFi. There is no iPhone app yet.
+
+1. Build the app. You need the [Tauri prerequisites for Android](https://v2.tauri.app/start/prerequisites/#android). In the project's `mobile` folder:
+
+   ```bash
+   npm install
+   ```
+
+   ```bash
+   npm run tauri android build -- --debug --apk --target aarch64
+   ```
+
+2. Install it on a phone with USB debugging on:
+
+   ```bash
+   adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+   ```
+
+3. On the computer, open the panel's **Settings** tab. Under **Phone**, turn on phone access and choose **Connect a phone**. If the system asks whether Node may accept incoming connections, allow it.
+4. Scan the QR code from the phone app. It works for one phone and expires after 2 minutes.
+
+If the phone cannot find the computer, check that the computer is awake. Office, café, and guest WiFi often block devices from reaching each other.
+
 ## Settings
 
 Language, adhan, CI tokens, what the small pill shows, and joining the panel to the notch (Mac) are in the panel's **Settings** tab. The rest goes in `~/.desk-panel/settings.json`, which is reread when it changes:
@@ -106,6 +131,7 @@ Language, adhan, CI tokens, what the small pill shows, and joining the panel to 
 
 - Nothing is approved automatically. If the panel does not answer, the request goes back to the terminal.
 - The local bridge only listens on `127.0.0.1` and requires a token.
+- Phone access is off until you turn it on. It uses a separate encrypted port, each phone gets its own access that you can revoke in the Settings tab, and decisions made on a phone are logged with its name.
 - To show the Claude usage limit, the bridge reads Claude Code's sign-in token. It is only sent to `api.anthropic.com`, and never stored or logged.
 - CI tokens are saved in `~/.desk-panel/settings.json`, readable only by you, and only sent to their own host.
 

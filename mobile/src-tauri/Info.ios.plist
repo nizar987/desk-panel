@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSCameraUsageDescription</key>
+  <string>Memindai kode QR di komputer untuk menyambungkan HP ini.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Menampilkan panel dari komputer kamu di WiFi yang sama.</string>
+</dict>
+</plist>

@@ -40,6 +40,11 @@ test('settings: every action settings.sh knows, nothing else', () => {
   assert.equal(s('token bitbucket gho_abc12345'), null);
   assert.deepEqual(s('gitlabhost git.acme.io:8443'), { bridge: { path: 'settings', body: { gitlabHost: 'git.acme.io:8443' } } });
   assert.equal(s('gitlabhost Evil/Host'), null);
+  assert.deepEqual(s('phone on'), { bridge: { path: 'settings', body: { phone: true } } });
+  assert.deepEqual(s('phone pair'), { bridge: { path: 'phone', body: { action: 'pair' } } });
+  assert.deepEqual(s('phone revoke Ab3_-xYz'), { bridge: { path: 'phone', body: { action: 'revoke', id: 'Ab3_-xYz' } } });
+  assert.equal(s('phone revoke x'), null);
+  assert.equal(s('phone reboot'), null);
 });
 
 test('media goes to the app; Mac-only commands do nothing', () => {

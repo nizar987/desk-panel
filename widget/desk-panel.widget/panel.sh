@@ -72,5 +72,14 @@ q=""; [ "$1" = float ] && q="?float=1"
 bridge=$(curl -sf --noproxy '*' -m 0.5 -H "X-Desk-Token: $(cat "$DIR/token" 2>/dev/null)" "http://127.0.0.1:$PORT/state$q" 2>/dev/null)
 [ -n "$bridge" ] || bridge=null
 
-printf '{"cpu":%s,"mem":{"used":%s,"total":%s},"disk":{"total":%s,"free":%s},"net":%s,"batt":%s,"music":%s,"mediaHint":%s,"apps":[%s],"bridge":%s}\n' \
-  "$(num "$cpu")" "$(num "$mem_used")" "$(num "$mem_total")" "$(num "$disk_total")" "$(num "$disk_free")" "$net" "$batt" "$music" "$media_hint" "$apps" "$bridge"
+stats=$(printf '"cpu":%s,"mem":{"used":%s,"total":%s},"disk":{"total":%s,"free":%s},"net":%s,"batt":%s,"music":%s,"apps":[%s]' \
+  "$(num "$cpu")" "$(num "$mem_used")" "$(num "$mem_total")" "$(num "$disk_total")" "$(num "$disk_free")" "$net" "$batt" "$music" "$apps")
+
+# Phones are on: they get these numbers through the bridge, which answers with a music button pressed on one, if any.
+case "$bridge" in *'"phone":{"on":true'*)
+  read -r act ctl < <(printf '{%s}' "$stats" | curl -sf --noproxy '*' -m 0.5 -H "X-Desk-Token: $(cat "$DIR/token" 2>/dev/null)" \
+    -H 'Content-Type: application/json' --data-binary @- "http://127.0.0.1:$PORT/computer" 2>/dev/null; echo)
+  if [ -n "$ctl" ]; then ("$(dirname "$0")/media.sh" "$ctl" "$act"; rm -f "$music_cache") >/dev/null 2>&1 & fi ;;
+esac
+
+printf '{%s,"mediaHint":%s,"bridge":%s}\n' "$stats" "$media_hint" "$bridge"

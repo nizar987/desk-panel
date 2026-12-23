@@ -23,7 +23,8 @@ const steam = { stroke: 'rgba(255,255,255,.75)', strokeWidth: 2, fill: 'none', s
 const eyeRing = { fill: '#fff', stroke: 'var(--face)', strokeWidth: 1.8 };
 const lens = { fill: 'rgba(255,255,255,.25)', stroke: 'var(--face)', strokeWidth: 2 };
 
-export function Tawar({ mood, look = [0, 0], onClick }) {
+// children: things drawn in front of Tawar (the phone app's tea, book, ...).
+export function Tawar({ mood, look = [0, 0], onClick, children }) {
   const m = MOODS[mood] || MOODS.santai;
   const on = part => m.p.includes(part);
   const [lx, ly] = look;
@@ -122,6 +123,7 @@ export function Tawar({ mood, look = [0, 0], onClick }) {
           <text x="46" y="-12" fontSize="9" fill="#F5B54A">✦</text>
         </g>
       )}
+      {children}
     </svg>
   );
 }

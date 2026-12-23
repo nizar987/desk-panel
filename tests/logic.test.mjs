@@ -137,7 +137,8 @@ test('hijri date from the Umm al-Qura calendar, with the month number for Ramada
   const h = L.hijri(new Date('2027-02-20T12:00:00'), 'id');
   assert.equal(h.month, 9);
   assert.match(h.text, /Ramadan 1448/);
-  assert.match(L.hijri(new Date('2026-12-19T12:00:00'), 'en').text, /Rajab.*1448/);
+  assert.equal(L.hijri(new Date('2026-12-23T12:00:00'), 'id').text, '14 Rajab 1448 H');
+  assert.equal(L.hijri(new Date('2026-12-23T12:00:00'), 'en').text, 'Rajab 14, 1448 AH');
 });
 
 test('ramadan countdown: imsak before dawn, iftar until Maghrib, tomorrow\'s imsak after it', () => {
