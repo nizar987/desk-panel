@@ -24,6 +24,7 @@ test('decide: allow, deny, terminal and answers, like decide.sh', () => {
 test('settings: every action settings.sh knows, nothing else', () => {
   const s = args => toAction(`desk-panel.widget/settings.sh ${args}`);
   assert.deepEqual(s('lang en'), { bridge: { path: 'settings', body: { lang: 'en' } } });
+  assert.deepEqual(s('prayer off'), { bridge: { path: 'settings', body: { prayer: false } } });
   assert.deepEqual(s('adzan off'), { bridge: { path: 'settings', body: { adzan: false } } });
   assert.deepEqual(s('pill status,cpu'), { bridge: { path: 'settings', body: { pill: ['status', 'cpu'] } } });
   assert.deepEqual(s('pill'), { bridge: { path: 'settings', body: { pill: [] } } });

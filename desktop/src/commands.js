@@ -35,6 +35,7 @@ function settings([what, arg = '', value = '']) {
   if (what === 'gitlabhost' && (arg === 'clear' || HOSTNAME.test(arg))) return { path: 'settings', body: { gitlabHost: arg === 'clear' ? '' : arg } };
   if (what === 'pill') return PILL.test(arg) ? { path: 'settings', body: { pill: arg ? arg.split(',') : [] } } : null;
   if (key === 'lang id' || key === 'lang en') return { path: 'settings', body: { lang: arg } };
+  if (key === 'prayer on' || key === 'prayer off') return { path: 'settings', body: { prayer: arg === 'on' } };
   if (key === 'adzan on' || key === 'adzan off') return { path: 'settings', body: { adzan: arg === 'on' } };
   if (key === 'phone on' || key === 'phone off') return { path: 'settings', body: { phone: arg === 'on' } };
   if (key === 'phone pair' || key === 'phone cancel') return { path: 'phone', body: { action: arg } };

@@ -55,7 +55,8 @@ function Seg({ label, options, value, onPick }) {
 }
 
 // Toggle chips for what the minimal pill shows, by category; past PILL_MAX the others are greyed out.
-function PillPicker({ pill, t, dispatch }) {
+function PillPicker({ pill: saved, prayers, t, dispatch }) {
+  const pill = prayers ? saved : saved.filter(k => k !== 'prayer');
   const full = pill.length >= L.PILL_MAX;
   const toggle = key => {
     const next = L.togglePill(pill, key);
@@ -70,7 +71,7 @@ function PillPicker({ pill, t, dispatch }) {
         <div className="pg" key={group}>
           <span className="l" id={`pg-${group}`}>{t(`pg_${group}`)}</span>
           <div className="chips" role="group" aria-labelledby={`pg-${group}`}>
-            {items.map(key => {
+            {items.filter(k => prayers || k !== 'prayer').map(key => {
               const picked = pill.includes(key);
               return <button key={key} aria-pressed={picked} disabled={!picked && full} onClick={() => toggle(key)}>{t(`pi_${key}`)}</button>;
             })}
@@ -81,7 +82,8 @@ function PillPicker({ pill, t, dispatch }) {
   );
 }
 
-export function Settings({ lang, prayer, notch, pill, t, dispatch }) {
+// known: the bridge answers, so no prayer data means that the prayer times are off.
+export function Settings({ lang, prayer, known, notch, pill, t, dispatch }) {
   const pickLang = next => {
     dispatch({ type: 'LANG', lang: next }); // shows at once; the bridge confirms on the next poll
     send(`lang ${next}`);
@@ -93,6 +95,12 @@ export function Settings({ lang, prayer, notch, pill, t, dispatch }) {
         <span className="l">{t('language')}</span>
         <Seg label={t('language')} options={[['id', 'Indonesia'], ['en', 'English']]} value={lang} onPick={pickLang} />
       </div>
+      {known && (
+        <div className="kv">
+          <span className="l">{t('prayers')}</span>
+          <Seg label={t('prayers')} options={[['on', t('on')], ['off', t('off')]]} value={prayer ? 'on' : 'off'} onPick={v => send(`prayer ${v}`)} />
+        </div>
+      )}
       {prayer && (
         <div className="kv">
           <span className="l">{t('adzan')}</span>
@@ -110,7 +118,7 @@ export function Settings({ lang, prayer, notch, pill, t, dispatch }) {
           <Seg label={t('notch')} options={[['on', t('on')], ['off', t('off')]]} value={notch ? 'on' : 'off'} onPick={v => send(`notch ${v}`)} />
         </div>
       )}
-      <PillPicker pill={pill} t={t} dispatch={dispatch} />
+      <PillPicker pill={pill} prayers={Boolean(prayer) || !known} t={t} dispatch={dispatch} />
     </div>
   );
 }

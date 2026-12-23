@@ -1,14 +1,19 @@
 // Desk panel on the phone: the page draws the panel, this side keeps the token and talks to the computer (link.rs).
 mod link;
+#[cfg(target_os = "android")]
+mod notify;
 
 use link::{Link, LinkError};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, State};
 
 // What the page may send to the computer; the computer has its own list too.
 const SENDS: [&str; 4] = ["decide", "focus", "adzan", "media"];
+
+const ANSWER: Duration = Duration::from_secs(15);
 
 struct Current(Mutex<Option<Link>>);
 
@@ -45,6 +50,19 @@ fn paired(cur: State<'_, Current>) -> Option<String> {
     cur.get().map(|l| l.computer)
 }
 
+// iOS asks about the local network at the first connection, and refuses every connection until the user has answered.
+fn first_link(link: &str, name: &str) -> Result<Link, LinkError> {
+    let started = Instant::now();
+    loop {
+        match link::pair(link, name) {
+            Err(LinkError::Away) if cfg!(target_os = "ios") && started.elapsed() < ANSWER => {
+                std::thread::sleep(Duration::from_secs(1))
+            }
+            done => return done,
+        }
+    }
+}
+
 #[tauri::command(async)]
 fn pair(
     app: AppHandle,
@@ -52,7 +70,7 @@ fn pair(
     link: String,
     name: String,
 ) -> Result<String, LinkError> {
-    let new = link::pair(&link, &name)?;
+    let new = first_link(&link, &name)?;
     let computer = new.computer.clone();
     cur.set(&app, Some(new))?;
     Ok(computer)

@@ -114,7 +114,7 @@ export function PanelRoom({ state, dispatch, note, foot }) {
   const quota = L.topQuota(bridge);
   const ci = L.ciPill(bridge && bridge.ci);
   const minute = L.minuteOfDay(now);
-  const hijri = L.hijri(now, lang);
+  const hijri = prayer && L.hijri(now, lang);
   const thing = { open, onOpen: setOpen };
   const RequestCard = req && (Array.isArray(req.questions) ? W.Question : W.Ask);
   return (

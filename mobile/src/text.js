@@ -6,6 +6,7 @@ const ID = {
   e_link: 'Itu bukan kode QR dari Desk panel.',
   e_expired: 'Kode QR sudah tidak berlaku. Tampilkan yang baru di komputer, lalu pindai lagi.',
   e_away: 'Komputer tidak bisa dihubungi. Pastikan HP dan komputer di WiFi yang sama. WiFi kantor atau publik kadang melarang perangkat saling terhubung.',
+  localNetwork: 'Di iPhone, Desk Panel juga perlu izin Jaringan Lokal: Pengaturan > Privasi & Keamanan > Jaringan Lokal.',
   e_camera: 'Izinkan kamera untuk Desk panel di pengaturan HP, lalu coba lagi.',
   e_failed: 'Gagal menyambungkan. Coba lagi.',
   e_revoked: 'Akses HP ini sudah dicabut di komputer. Pindai kode QR baru untuk menyambungkan lagi.',
@@ -13,6 +14,7 @@ const ID = {
   lookingWhy: 'Pastikan komputer menyala, tidak tidur, dan di WiFi yang sama. Panel muncul lagi sendiri begitu ditemukan.',
   connected: name => `Tersambung ke ${name}`, disconnect: 'Putuskan', sure: 'Yakin, putuskan',
   notSent: 'Belum terkirim. Coba lagi.',
+  notify: 'Notifikasi', notifyWhy: 'Memberi tahu saat AI minta izin atau CI selesai, juga saat HP terkunci. HP harus di WiFi yang sama.',
   idle: { tea: 'Ngeteh dulu, lagi kosong', yarn: 'Main benang, belum ada kerjaan', book: 'Baca buku sambil menunggu', nap: 'Rebahan dulu, semua beres' },
 };
 const EN = {
@@ -22,6 +24,7 @@ const EN = {
   e_link: 'That is not a Desk panel QR code.',
   e_expired: 'The QR code no longer works. Show a new one on the computer and scan again.',
   e_away: 'The computer cannot be reached. Check that both are on the same WiFi. Office and public WiFi sometimes keep devices apart.',
+  localNetwork: 'On an iPhone, Desk Panel also needs access to the local network: Settings > Privacy & Security > Local Network.',
   e_camera: 'Allow the camera for Desk panel in the phone settings, then try again.',
   e_failed: 'Could not connect. Try again.',
   e_revoked: 'This phone was removed on the computer. Scan a new QR code to connect again.',
@@ -29,6 +32,7 @@ const EN = {
   lookingWhy: 'Check that the computer is on, awake, and on the same WiFi. The panel comes back by itself once it is found.',
   connected: name => `Connected to ${name}`, disconnect: 'Disconnect', sure: 'Yes, disconnect',
   notSent: 'Not sent. Try again.',
+  notify: 'Notifications', notifyWhy: 'Tells you when an AI asks permission or CI finishes, also while the phone is locked. The phone must be on the same WiFi.',
   idle: { tea: 'Tea break, nothing to do', yarn: 'Playing while it is quiet', book: 'Reading until work comes in', nap: 'Lying down, all is done' },
 };
 export const words = lang => (lang === 'en' ? EN : ID);

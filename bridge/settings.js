@@ -1,5 +1,5 @@
 // User settings in ~/.desk-panel/settings.json (language, place for prayer times, whether the floating window may update
-// that place from Location Services, adzan on or off, what the minimal pill shows), and the bridge's
+// that place from Location Services, prayer times and adzan on or off, what the minimal pill shows), and the bridge's
 // own texts in both languages. The file may be edited by hand: every field is checked, and a bad field falls back.
 'use strict';
 const fs = require('fs');
@@ -11,7 +11,7 @@ const PILL_ITEMS = ['status', 'quota', 'ci', 'prayer', 'meeting', 'focus', 'musi
 const PILL_MAX = 7;
 const PILL_DEFAULT = ['status', 'quota', 'prayer', 'music', 'cpu', 'batt'];
 const DEFAULTS = {
-  lang: 'id', city: 'Jakarta', lat: -6.2088, lon: 106.8456, autoLocation: true, adzan: true, notch: false, phone: false, pill: PILL_DEFAULT,
+  lang: 'id', city: 'Jakarta', lat: -6.2088, lon: 106.8456, autoLocation: true, prayer: true, adzan: true, notch: false, phone: false, pill: PILL_DEFAULT,
   ciRepos: [], gitlabHost: '', gitlabToken: '', githubToken: '',
 };
 const MAX_CI_REPOS = 20;
@@ -42,6 +42,7 @@ function clean(raw) {
     lat: inRange(r.lat, -90, 90) ? r.lat : DEFAULTS.lat,
     lon: inRange(r.lon, -180, 180) ? r.lon : DEFAULTS.lon,
     autoLocation: typeof r.autoLocation === 'boolean' ? r.autoLocation : DEFAULTS.autoLocation,
+    prayer: typeof r.prayer === 'boolean' ? r.prayer : DEFAULTS.prayer, // prayer times, and the adzan with them
     adzan: typeof r.adzan === 'boolean' ? r.adzan : DEFAULTS.adzan,
     notch: typeof r.notch === 'boolean' ? r.notch : DEFAULTS.notch, // Mac: the panel hangs from the top edge, joined to the notch
     phone: typeof r.phone === 'boolean' ? r.phone : DEFAULTS.phone, // the listener for the phone app (bridge/phone.js)
@@ -95,6 +96,7 @@ const TEXT = {
     questionNotice: (agent, project) => `${agent} bertanya di ${project}. Buka panel untuk menjawab.`,
     moreLines: n => `${n} baris lagi`,
     askNotice: (agent, tool, project) => `${agent} minta izin (${tool}) di ${project}. Buka panel untuk menjawab.`,
+    terminalNotice: (agent, project) => `${agent} menunggu jawaban di terminal, di ${project}.`,
     doneTitle: (agent, project) => `${agent} selesai di ${project}`,
     prayerTitle: name => `Waktunya salat ${name}`,
     fajr: 'Subuh', dhuhr: 'Zuhur', asr: 'Asar', maghrib: 'Magrib', isha: 'Isya',
@@ -122,6 +124,7 @@ const TEXT = {
     questionNotice: (agent, project) => `${agent} has a question in ${project}. Open the panel to answer.`,
     moreLines: n => `${n} more lines`,
     askNotice: (agent, tool, project) => `${agent} asks permission (${tool}) in ${project}. Open the panel to answer.`,
+    terminalNotice: (agent, project) => `${agent} is waiting for an answer in the terminal, in ${project}.`,
     doneTitle: (agent, project) => `${agent} finished in ${project}`,
     prayerTitle: name => `Time for ${name} prayer`,
     fajr: 'Fajr', dhuhr: 'Dhuhr', asr: 'Asr', maghrib: 'Maghrib', isha: 'Isha',

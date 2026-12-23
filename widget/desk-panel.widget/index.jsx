@@ -382,7 +382,7 @@ export function render(state, dispatch) {
   const reaction = state.reaction && state.reaction.until > now ? state.reaction : null;
   const mood = state.error ? 'pusing' : reaction ? reaction.mood : state.mood.shown;
   const time = new Date(now);
-  const hijri = L.hijri(now, lang);
+  const hijri = bridge && !prayer ? null : L.hijri(now, lang); // prayer times are off
   const onMove = e => {
     const svg = e.currentTarget.querySelector('.tawar');
     if (!svg) return;
@@ -426,7 +426,7 @@ export function render(state, dispatch) {
         {full && tab === 'main' && <Today bridge={bridge} now={now} lang={lang} t={t} />}
         {full && tab === 'main' && <Prayers prayer={prayer} now={now} lang={lang} t={t} />}
         {full && tab === 'main' && data && <Stats data={data} rates={state.rates} t={t} />}
-        {full && tab === 'settings' && data && <Settings lang={lang} prayer={prayer} notch={bridge ? bridge.notch : null} pill={state.pill} t={t} dispatch={dispatch} />}
+        {full && tab === 'settings' && data && <Settings lang={lang} prayer={prayer} known={Boolean(bridge)} notch={bridge ? bridge.notch : null} pill={state.pill} t={t} dispatch={dispatch} />}
         {full && tab === 'settings' && bridge && <PhoneSetup phone={bridge.phone} now={now} t={t} />}
         {full && tab === 'settings' && bridge && <CiSetup setup={bridge.ciSetup} t={t} />}
       </section>

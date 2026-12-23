@@ -1,4 +1,8 @@
 <resources>
     <string name="app_name">"Desk Panel"</string>
     <string name="main_activity_title">"Desk Panel"</string>
+    <string name="listening">Waiting for word from the computer</string>
+    <string name="ch_ongoing">Running in the background</string>
+    <string name="ch_ask">AI permission requests</string>
+    <string name="ch_ci">CI results</string>
 </resources>

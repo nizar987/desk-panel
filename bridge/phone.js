@@ -84,9 +84,11 @@ function createPhones({ dir, port, readJson, handle, onPaired, addresses = hosts
     if (req.method === 'POST' && pathname === '/pair') return pair(await readJson(req));
     const phone = phoneOf(req);
     if (!phone) return [401, { error: 'not paired' }];
-    seen.set(phone.id, Date.now());
+    // A phone that only listens for notifications is in a pocket: it must not hold requests as one on screen does.
+    if (pathname !== '/listen') seen.set(phone.id, Date.now());
     if (req.method === 'POST' && pathname === '/forget') return [200, { ok: revoke(phone.id) }];
-    return handle(phone, req.method, pathname, () => readJson(req));
+    const out = await handle(phone, req.method, pathname, () => readJson(req));
+    return phoneOf(req) ? out : [401, { error: 'not paired' }]; // cut off while it listened
   }
 
   function start() {

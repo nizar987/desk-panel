@@ -3,8 +3,12 @@
 <plist version="1.0">
 <dict>
   <key>NSCameraUsageDescription</key>
-  <string>Memindai kode QR di komputer untuk menyambungkan HP ini.</string>
+  <string>Scans the QR code on your computer to connect this phone.</string>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Menampilkan panel dari komputer kamu di WiFi yang sama.</string>
+  <string>Shows the panel of your computer on the same WiFi.</string>
+  <key>UIStatusBarStyle</key>
+  <string>UIStatusBarStyleLightContent</string>
+  <key>UIViewControllerBasedStatusBarAppearance</key>
+  <false/>
 </dict>
 </plist>

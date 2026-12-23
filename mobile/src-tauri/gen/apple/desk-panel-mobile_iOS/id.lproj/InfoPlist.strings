@@ -1,0 +1,2 @@
+NSCameraUsageDescription = "Memindai kode QR di komputer untuk menyambungkan HP ini.";
+NSLocalNetworkUsageDescription = "Menampilkan panel dari komputer kamu di WiFi yang sama.";

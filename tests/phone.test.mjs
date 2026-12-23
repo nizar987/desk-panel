@@ -22,7 +22,7 @@ fs.writeFileSync(path.join(DIR, 'token'), TOKEN, { mode: 0o600 });
 fs.writeFileSync(path.join(DIR, 'settings.json'), JSON.stringify({ githubToken: 'ghp_secret123' }));
 const env = { ...process.env, DESK_PANEL_DIR: DIR, DESK_PANEL_PORT: String(PORT), DESK_PANEL_PHONE_PORT: String(PHONE_PORT), DESK_PANEL_NOTIFY: '0',
   DESK_PANEL_IDLE_MS: '1500', DESK_PANEL_CODE_MS: '1500', HOME: DIR, USERPROFILE: DIR, DESK_PANEL_SECURITY: path.join(DIR, 'none'), GITLAB_TOKEN: '',
-  DESK_PANEL_USAGE_URL: 'http://127.0.0.1:9', DESK_PANEL_GITHUB_API: 'http://127.0.0.1:9' };
+  DESK_PANEL_USAGE_URL: 'http://127.0.0.1:9', DESK_PANEL_GITHUB_API: `http://127.0.0.1:${PORT + 300}`, DESK_PANEL_CI_EVERY_MS: '200', DESK_PANEL_LISTEN_MS: '1000' };
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function request(mod, options, body) {
@@ -120,6 +120,66 @@ test('a phone that leaves sends the request back to the terminal, never approves
   assert.equal((await ask('s3', 'rm x')).text, ''); // no more polls: empty, so the agent asks in the terminal
 });
 
+const listen = after => phone('POST', '/listen', { after }, PIXEL);
+
+test('a phone in a pocket hears of a request and of its answer, but does not hold it', async () => {
+  assert.equal((await phone('POST', '/listen', { after: 0 })).status, 401);
+  assert.equal((await listen('x')).status, 400);
+  const first = (await listen(0)).json();
+  assert.deepEqual([first.asks, first.events], [[], []], 'old news is not told to a new listener');
+  assert.equal((await listen(first.at)).json().at, first.at, 'nothing new: an empty answer after a while');
+
+  await sleep(1600); // no panel anywhere: only the listener
+  const quiet = listen(first.at);
+  await sleep(100);
+  assert.equal((await ask('s4', 'secret-command')).text, '', 'goes to the terminal at once');
+  const told = await quiet;
+  assert.deepEqual(told.json().events.map(e => e.kind), ['terminal']);
+  assert.equal(told.text.includes('secret-command'), false, 'the lock screen never shows the command');
+
+  await state(); // the panel on the computer is open again
+  const next = listen(told.json().at);
+  await sleep(100);
+  const held = ask('s5', 'npm test');
+  const got = (await next).json();
+  assert.equal(got.asks.length, 1);
+  assert.equal(got.events.length, 0);
+  const gone = listen(got.at);
+  await sleep(100);
+  await panel('POST', '/decide', { id: got.asks[0].id, decision: 'deny' });
+  await held;
+  assert.deepEqual((await gone).json().asks, []);
+});
+
+test('a phone in a pocket hears of CI with the panel closed', async () => {
+  let run = { id: 5, name: 'Tests', status: 'in_progress', conclusion: null, head_branch: 'main', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), html_url: 'https://github.com/a/b/actions/runs/5', workflow_id: 1 };
+  const github = http.createServer((req, res) => {
+    const { pathname } = new URL(req.url, 'http://x');
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(pathname === '/user/repos' ? [] : pathname.endsWith('/runs') ? { workflow_runs: [run] } : { jobs: [] }));
+  });
+  await new Promise(r => github.listen(PORT + 300, '127.0.0.1', r));
+  try {
+    const file = path.join(DIR, 'settings.json');
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ciRepos: ['github.com/a/b'] }));
+    let { at } = (await listen(0)).json();
+    for (let i = 0; i < 3; i++) ({ at } = (await listen(at)).json()); // long enough to have seen it running
+    run = { ...run, status: 'completed', conclusion: 'failure' };
+    let events = [];
+    for (let i = 0; i < 5 && !events.length; i++) ({ at, events } = (await listen(at)).json());
+    assert.deepEqual(events.map(e => [e.kind, e.title, e.msg]), [['ci', 'CI gagal: b', 'Tests · main']]);
+  } finally { github.close(); github.closeAllConnections(); }
+});
+
+test('prayer times can be turned off, on the phone too', async () => {
+  assert.equal((await panel('POST', '/settings', { prayer: 'no' })).status, 400);
+  await panel('POST', '/settings', { prayer: false });
+  assert.equal((await state()).prayer, null);
+  assert.equal((await phone('GET', '/panel', undefined, PIXEL)).json().bridge.prayer, null);
+  await panel('POST', '/settings', { prayer: true });
+  assert.ok((await state()).prayer.next);
+});
+
 test('focus, the adzan, and one music button to the player on screen', async () => {
   assert.equal((await phone('POST', '/focus', { action: 'start' }, PIXEL)).status, 200);
   assert.equal((await phone('GET', '/panel', undefined, PIXEL)).json().bridge.focus.phase, 'focus');
@@ -135,7 +195,11 @@ test('focus, the adzan, and one music button to the player on screen', async () 
 });
 
 test('a phone is cut off from the panel, or leaves by itself', async () => {
+  const { at } = (await listen(0)).json();
+  const waiting = listen(at);
+  await sleep(100);
   assert.equal((await panel('POST', '/phone', { action: 'revoke', id: 'phone-_1' })).status, 200);
+  assert.equal((await waiting).status, 401, 'cut off while it listened');
   assert.equal((await phone('GET', '/panel', undefined, PIXEL)).status, 401);
   assert.equal((await phone('POST', '/forget', {}, OLD)).status, 200);
   assert.equal((await phone('GET', '/panel', undefined, OLD)).status, 401);

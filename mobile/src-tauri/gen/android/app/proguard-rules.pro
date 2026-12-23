@@ -19,3 +19,9 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# NotifyService.listen is found by its name in the Rust library.
+-keepclasseswithmembernames class * { native <methods>; }
+
+# The QR scanner (ML Kit) makes its parts by name; its own rules keep the classes but not their constructors.
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }

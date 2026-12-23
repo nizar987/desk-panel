@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 const CONNECT: Duration = Duration::from_millis(1500);
 const REQUEST: Duration = Duration::from_secs(5);
+const LISTEN: Duration = Duration::from_secs(150); // the computer answers within 120 (LISTEN_MS in bridge/server.js)
 const KNOCK: Duration = Duration::from_millis(600); // per address while looking for the computer
 const FIND_EVERY: Duration = Duration::from_secs(10);
 const MAX_HOSTS: usize = 4;
@@ -229,7 +230,10 @@ impl Link {
         let text = serde_json::to_string(self).map_err(|e| LinkError::Failed(e.to_string()))?;
         let tmp = file.with_extension("tmp");
         std::fs::write(&tmp, text).map_err(failed)?;
-        std::fs::rename(&tmp, file).map_err(failed)
+        std::fs::rename(&tmp, file).map_err(failed)?;
+        #[cfg(target_os = "ios")]
+        keep_out_of_backups(file)?;
+        Ok(())
     }
 
     fn request(&self, method: &str, path: &str) -> Result<ureq::Request, LinkError> {
@@ -254,6 +258,19 @@ impl Link {
         )
     }
 
+    // The next news for notifications, which the computer holds back until there is some.
+    // shortcut: asks at the last address only; looking for a moved computer is left to the app on screen, so that a
+    // phone in a pocket never knocks on every address of somebody else's WiFi.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))] // called from notify.rs, on Android only
+    pub fn listen(&self, after: i64) -> Result<String, LinkError> {
+        answer(
+            self.request("POST", "listen")?
+                .timeout(LISTEN)
+                .set("Content-Type", "application/json")
+                .send_string(&json!({ "after": after }).to_string()),
+        )
+    }
+
     // The computer got another address: knocks on the port at every address around this phone, then asks those that
     // open. Only the computer has the certificate, so a wrong one never gets the token.
     // shortcut: looks through the phone's own /24 only, use mDNS if larger networks matter.
@@ -266,25 +283,36 @@ impl Link {
             *last = Some(Instant::now());
         }
         let [a, b, c, _] = my_address(self.host)?.octets();
-        let knocks: Vec<_> = (1..=254)
-            .map(|d| {
-                let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(a, b, c, d)), self.port);
-                std::thread::spawn(move || {
-                    TcpStream::connect_timeout(&addr, KNOCK)
-                        .is_ok()
-                        .then_some(d)
+        // In two halves: an iPhone app may have no more than 256 files and connections open.
+        let open = [1..=127, 128..=254].into_iter().flat_map(|half| {
+            let knocks: Vec<_> = half
+                .map(|d| {
+                    let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(a, b, c, d)), self.port);
+                    std::thread::spawn(move || {
+                        TcpStream::connect_timeout(&addr, KNOCK)
+                            .is_ok()
+                            .then_some(d)
+                    })
                 })
-            })
-            .collect();
-        knocks
-            .into_iter()
-            .filter_map(|k| k.join().ok().flatten())
-            .map(|d| Self {
-                host: Ipv4Addr::new(a, b, c, d),
-                ..self.clone()
-            })
-            .find(|l| !matches!(l.get("panel"), Err(LinkError::Away)))
+                .collect();
+            knocks.into_iter().filter_map(|k| k.join().ok().flatten())
+        });
+        open.map(|d| Self {
+            host: Ipv4Addr::new(a, b, c, d),
+            ..self.clone()
+        })
+        .find(|l| !matches!(l.get("panel"), Err(LinkError::Away)))
     }
+}
+
+// The token belongs to this phone only, so it stays out of iCloud and computer backups (Android: allowBackup).
+#[cfg(target_os = "ios")]
+fn keep_out_of_backups(file: &Path) -> Result<(), LinkError> {
+    use objc2_foundation::{NSNumber, NSString, NSURLIsExcludedFromBackupKey, NSURL};
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
+    let yes = NSNumber::new_bool(true);
+    unsafe { url.setResourceValue_forKey_error(Some(&yes), NSURLIsExcludedFromBackupKey) }
+        .map_err(|e| LinkError::Failed(e.to_string()))
 }
 
 // This phone's address on the way to the computer. Connecting a UDP socket sends nothing; it only picks the route.
@@ -366,6 +394,9 @@ mod tests {
         };
         assert_eq!(moved.find().unwrap().host, l.host);
         assert!(moved.find().is_none(), "looked again at once");
+
+        assert_eq!(l.listen(0).unwrap(), r#"{"hello":"Rust"}"#);
+        assert!(matches!(moved.listen(0), Err(LinkError::Away)));
 
         l.post("forget", &json!({})).unwrap();
         assert!(matches!(l.get("panel"), Err(LinkError::Revoked)));

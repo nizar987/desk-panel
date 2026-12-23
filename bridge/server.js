@@ -63,6 +63,7 @@ const FOCUS_MS = Number(process.env.DESK_PANEL_FOCUS_MS) || 25 * 60_000; // focu
 const BREAK_MS = Number(process.env.DESK_PANEL_BREAK_MS) || 5 * 60_000;
 const CALENDAR_STALE_MS = 5 * 60_000; // the floating window sends the next event every minute
 const MAX_TITLE = 60;
+const LISTEN_MS = Number(process.env.DESK_PANEL_LISTEN_MS) || 120_000; // a phone in the background asks again after this; its own limit (link.rs) is longer
 const MEDIA_ACTS = ['playpause', 'next', 'prev'];
 const COMPUTER_STALE_MS = 10_000;
 const NO_COMPUTER = { cpu: null, mem: { used: null, total: null }, disk: { total: null, free: null }, net: null, batt: null, music: null, apps: [] };
@@ -98,6 +99,8 @@ let ci = null; // { status, runs } from the last read, or null when no open sess
 let ciAt = 0;
 let ciBusy = false;
 let computer = { data: NO_COMPUTER, at: 0 }; // this computer's numbers and music, from the panel while phones are on
+let feed = { at: Date.now(), events: [] }; // for phones in the background; `at` moves with every change, also across restarts
+let listeners = []; // phones waiting for the next change
 let mediaAct = null; // a music button pressed on a phone, for the panel to carry out
 
 const oneLine = s => String(s).replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -234,9 +237,34 @@ function alert(title, msg, sound) {
     err => err && console.error('notify failed:', err.message));
 }
 
+const askText = r => (r.questions ? t('questionNotice', r.agent, r.project) : t('askNotice', r.agent, r.tool, r.project));
+
 function notify(r) {
   if (pending.has(r.id)) pending.set(r.id, { ...pending.get(r.id), notifiedAt: Date.now() });
-  alert('Desk panel', r.questions ? t('questionNotice', r.agent, r.project) : t('askNotice', r.agent, r.tool, r.project), 'Ping');
+  alert('Desk panel', askText(r), 'Ping');
+}
+
+// Wakes the phones that listen: the waiting requests changed, or there is an event (CI, an agent waiting in the terminal).
+function tellPhones(event) {
+  const at = Math.max(Date.now(), feed.at + 1);
+  feed = { at, events: event ? [...feed.events.slice(1 - MAX_NOTICES), { id: at, ...event }] : feed.events };
+  const waiting = listeners;
+  listeners = [];
+  waiting.forEach(wake => wake());
+}
+
+// What a phone in the background shows: every request that waits now, and the events after the last ones it got.
+// Held until something changes; `after` is the `at` of the last answer, 0 the first time.
+async function listen({ after }) {
+  if (typeof after !== 'number' || !Number.isFinite(after)) return [400, { error: 'bad after' }];
+  if (after === feed.at) {
+    await new Promise(resolve => {
+      const timer = setTimeout(resolve, LISTEN_MS);
+      listeners = [...listeners, () => { clearTimeout(timer); resolve(); }];
+    });
+  }
+  return [200, { at: feed.at, asks: [...pending.values()].map(r => ({ id: r.id, title: 'Desk panel', msg: askText(r) })),
+    events: after ? feed.events.filter(e => e.id > after) : [] }];
 }
 
 // AskUserQuestion input -> the questions the panel shows, or null when anything is off (then the terminal asks).
@@ -284,6 +312,7 @@ function finish(id, decision, reason, answers, phone) {
   const r = pending.get(id);
   if (!r) return false;
   pending.delete(id);
+  tellPhones();
   log(r, decision, answers ? JSON.stringify(answers) : reason, phone);
   const verdict = {
     allow: { behavior: 'allow' },
@@ -320,12 +349,14 @@ function onPermission(ev, res) {
   };
   if (!panelSeen(Date.now())) {
     log(req, 'terminal', 'panel tidak aktif');
+    tellPhones({ kind: 'terminal', title: 'Desk panel', msg: t('terminalNotice', req.agent, req.project) });
     touch(ev, { status: 'you', activity: t('answeredInTerminal') });
     return res.end();
   }
   pending.set(req.id, { ...req, res, input: ev.tool_input });
   touch(ev, { status: 'permission', activity: questions ? oneLine(questions[0].question) : activity(tool, ev.tool_input) });
   notify(req);
+  tellPhones();
   // The hook process went away (agent cancelled, or the user answered in the terminal).
   res.on('close', () => { if (!res.writableEnded) finish(req.id, 'terminal', 'dibatalkan di terminal'); });
 }
@@ -361,7 +392,8 @@ function playAdzan(name) {
 
 // At each prayer time: a notification, and the adzan when it is on and a file exists (else the notification beeps).
 function announcePrayers(now) {
-  const { lat, lon, city, adzan: on } = settings.load();
+  const { lat, lon, city, prayer, adzan: on } = settings.load();
+  if (!prayer) return;
   const due = duePrayer(new Date(now), lat, lon, lastAdzanKey);
   if (!due) return;
   lastAdzanKey = due.key;
@@ -371,8 +403,10 @@ function announcePrayers(now) {
   alert(t('prayerTitle', t(due.name)), `${clock} · ${city}`, playing ? null : 'Glass');
 }
 
+// null when the user turned the prayer times off.
 function prayerState(now) {
   const s = settings.load();
+  if (!s.prayer) return null;
   const { times } = schedule(new Date(now), s.lat, s.lon);
   return {
     city: s.city,
@@ -439,7 +473,12 @@ function readCi(now) {
   const cwds = [...new Set([...sessions.values()].map(s => s.cwd).filter(Boolean))];
   ciReader.refresh(cwds, settings.load(), now)
     .then(next => {
-      ciReader.done().forEach(r => alert(t(r.status === 'failed' ? 'ciFailedTitle' : 'ciPassedTitle', r.repo), `${r.name} · ${r.branch}`, r.status === 'failed' ? 'Basso' : 'Glass'));
+      ciReader.done().forEach(r => {
+        const title = t(r.status === 'failed' ? 'ciFailedTitle' : 'ciPassedTitle', r.repo);
+        const msg = `${r.name} · ${r.branch}`;
+        alert(title, msg, r.status === 'failed' ? 'Basso' : 'Glass');
+        tellPhones({ kind: 'ci', title, msg });
+      });
       ci = next;
     })
     .catch(e => console.error('ci failed:', e.message))
@@ -478,6 +517,7 @@ function sweep() {
   if (adzan && !adzan.child && now - adzan.at > ADZAN_MAX_MS) stopAdzan();
   tickFocus(now);
   phones.sync(settings.load().phone);
+  if (listeners.length) readCi(now); // the panel may be closed
   if (!panelSeen(now)) [...pending.keys()].forEach(id => finish(id, 'terminal', 'panel tidak aktif'));
   [...pending.values()].filter(r => now - r.notifiedAt >= RENOTIFY_MS).forEach(notify);
   sessions = new Map([...sessions].filter(([id, s]) => hasPending(id)
@@ -495,7 +535,7 @@ function ciSetup(githubToken, gitlabToken, gitlabHost) {
 // The /state a phone gets: no tokens' whereabouts, terminals, notices or pairing code, and nothing new by accident.
 function phoneState() {
   const { now, lastDoneAt: doneAt, lang, sessions: list, pending: asks, prayer, quota, focus: timer, focusPlan, calendar: events, ci: runs } = state();
-  return { now, lastDoneAt: doneAt, lang, sessions: list.map(({ tty, app, pids, ...s }) => s), pending: asks, prayer: { ...prayer, sound: null }, quota, focus: timer, focusPlan, calendar: events, ci: runs };
+  return { now, lastDoneAt: doneAt, lang, sessions: list.map(({ tty, app, pids, ...s }) => s), pending: asks, prayer: prayer && { ...prayer, sound: null }, quota, focus: timer, focusPlan, calendar: events, ci: runs };
 }
 
 function state() {
@@ -570,6 +610,7 @@ async function fromPhone(phone, method, pathname, body) {
   const data = now - computer.at <= COMPUTER_STALE_MS ? computer.data : NO_COMPUTER;
   if (method === 'GET' && pathname === '/panel') return [200, { ...data, mediaHint: null, bridge: phoneState() }];
   if (method !== 'POST') return [404, { error: 'not found' }];
+  if (pathname === '/listen') return listen(await body());
   if (pathname === '/decide') return decide(await body(), phone.name);
   if (pathname === '/focus') return setFocus(await body());
   if (pathname === '/adzan') return (await body()).action === 'stop' ? [200, { ok: stopAdzan() }] : [400, { error: 'bad action' }];
@@ -638,6 +679,7 @@ async function handle(req, res) {
     const body = await readJson(req);
     if ('lang' in body && !LANGS.includes(body.lang)) return send(res, 400, { error: 'bad lang' });
     if ('adzan' in body && typeof body.adzan !== 'boolean') return send(res, 400, { error: 'bad adzan' });
+    if ('prayer' in body && typeof body.prayer !== 'boolean') return send(res, 400, { error: 'bad prayer' });
     if ('notch' in body && typeof body.notch !== 'boolean') return send(res, 400, { error: 'bad notch' });
     if ('phone' in body && typeof body.phone !== 'boolean') return send(res, 400, { error: 'bad phone' });
     if ('pill' in body && !pillList(body.pill)) return send(res, 400, { error: 'bad pill' });
@@ -645,10 +687,11 @@ async function handle(req, res) {
     for (const k of ['githubToken', 'gitlabToken']) if (k in body && !(body[k] === '' || API_TOKEN.test(body[k]))) return send(res, 400, { error: `bad ${k}` });
     if ('gitlabHost' in body && !(body.gitlabHost === '' || gitlabHostOf(body.gitlabHost))) return send(res, 400, { error: 'bad gitlabHost' });
     if (body.gitlabHost) body.gitlabHost = gitlabHostOf(body.gitlabHost);
-    const keys = ['lang', 'adzan', 'notch', 'phone', 'pill', 'githubToken', 'gitlabToken', 'gitlabHost'];
+    const keys = ['lang', 'prayer', 'adzan', 'notch', 'phone', 'pill', 'githubToken', 'gitlabToken', 'gitlabHost'];
     const patch = Object.fromEntries(keys.filter(k => k in body).map(k => [k, body[k]]));
     if (['githubToken', 'gitlabToken', 'gitlabHost'].some(k => k in patch)) ciAt = 0; // read CI with it at the next poll
     const saved = settings.save(patch);
+    if (!saved.prayer) stopAdzan();
     if ('phone' in patch) phones.sync(saved.phone);
     return send(res, 200, shown(saved));
   }

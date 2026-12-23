@@ -1,4 +1,4 @@
-# Builds the Windows and Linux installers, installs and opens the app, and runs the tests: none of that can be done on the Mac.
+# Builds the Windows and Linux installers and the phone apps, installs and opens the app, and runs the tests: none of that can be done on the Mac.
 # A v* tag also puts the installers and the signed phone app in a draft GitHub release; publish it by hand after trying them.
 name: desktop
 
@@ -96,9 +96,27 @@ jobs:
           if-no-files-found: error
           path: Desk-Panel-*-android.apk
 
+  # Only checks that the iPhone app builds: everyone signs and installs their own (see the README).
+  iphone:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - working-directory: mobile
+        run: npm ci && npm run tauri ios build -- --ci --no-sign --archive-only
+      - name: Check that the app may ask for the camera and the local network
+        run: |
+          app=$(find mobile/src-tauri/gen/apple/build -name '*.app' -type d | head -1)
+          for key in NSCameraUsageDescription NSLocalNetworkUsageDescription; do plutil -extract "$key" raw "$app/Info.plist"; done
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, phone]
+    needs: [build, phone, iphone]
     runs-on: ubuntu-latest
     permissions:
       contents: write

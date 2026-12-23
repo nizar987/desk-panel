@@ -84,7 +84,7 @@ The installers are in `desktop/src-tauri/target/release/bundle/`.
 
 The phone app shows the panel as Tawar's room while it is open, and can answer permission requests. The things in the room are the menu: the clock opens the day, the jar your usage limits, and the computer its CI and stats.
 
-You need a 64-bit phone with Android 8 or newer, and the panel already installed on a computer on the same WiFi. There is no iPhone app yet. It has been tried on one phone, with Android 13.
+You need a 64-bit phone with Android 8 or newer, and the panel already installed on a computer on the same WiFi. For an iPhone, see [below](#iphone). It has been tried on one phone, with Android 13.
 
 1. On the phone, open the [releases page](https://github.com/nizar987/desk-panel/releases) and download the file that ends in `.apk`.
 2. Open the file. Android asks you to allow installs from your browser: allow it, go back, and choose **Install**. The app is not on Google Play, so Play Protect may ask you to confirm.
@@ -93,10 +93,44 @@ You need a 64-bit phone with Android 8 or newer, and the panel already installed
 
 To update, install the newer `.apk` over the old one; the phone stays connected. To disconnect, touch the computer in the room and choose **Disconnect**, or remove the phone in the panel's Settings tab.
 
+The phone also tells you when an AI asks permission or a CI run finishes, even while the app is closed or the phone is locked. Allow notifications when Android asks. To turn them off, touch the computer in the room.
+
+- They only arrive on the same WiFi as the computer, and while the computer is awake.
+- The notification never shows the command. Tap it to read the request and answer in the app.
+- Xiaomi, Oppo, Vivo, and some other phones stop apps in the background. If notifications stop, open the phone's settings for Desk Panel, allow autostart, and set its battery use to no restrictions.
+
 If the phone cannot find the computer, check that the computer is awake. Office, café, and guest WiFi often block devices from reaching each other.
 
+### iPhone
+
+There is no download for the iPhone, because Apple only allows that through TestFlight or the App Store. You build the app and put it on your own iPhone, with a Mac, a cable, and a free Apple account. You need iOS 15 or newer. These steps have not been tried on a real iPhone yet.
+
+1. Install [Xcode](https://apps.apple.com/app/xcode/id497799835) with its iOS platform, [Node.js](https://nodejs.org), and the [Tauri prerequisites for iOS](https://v2.tauri.app/start/prerequisites/#ios).
+2. In Xcode's settings, open **Accounts**, add your Apple account, choose **Manage Certificates**, and add an **Apple Development** certificate.
+3. Connect the iPhone with a cable, unlock it, and trust the Mac. On the iPhone, turn on **Settings > Privacy & Security > Developer Mode**.
+4. In the project's `mobile` folder, install the packages and find your team ID, the 10 letters and digits in the **Developer Teams** line:
+
+   ```bash
+   npm install
+   ```
+
+   ```bash
+   npm run tauri info
+   ```
+
+5. Build the app and install it. Put in your team ID and an identifier of your own, because Apple lets only one account use each identifier:
+
+   ```bash
+   APPLE_DEVELOPMENT_TEAM=YOURTEAMID npm run tauri ios run -- --release --config '{"identifier":"com.yourname.deskpanel"}'
+   ```
+
+6. If the iPhone does not trust the app, open **Settings > General > VPN & Device Management** and trust your account.
+7. Connect it to the computer as in steps 3 and 4 for Android, and allow the local network when the iPhone asks.
+
+With a free account the app stops opening after 7 days. Run the command in step 5 again to renew it. The iPhone app works while it is open; it has no notifications in the background, because iOS stops apps that wait for news over WiFi.
+
 <details>
-<summary>Build it yourself</summary>
+<summary>Build the Android app yourself</summary>
 
 Install the [Tauri prerequisites for Android](https://v2.tauri.app/start/prerequisites/#android) and turn on USB debugging on the phone. Then, in the project's `mobile` folder:
 
@@ -118,7 +152,7 @@ This test build is signed with your own debug key, so remove it before you insta
 
 ## Settings
 
-Language, adhan, CI tokens, what the small pill shows, and joining the panel to the notch (Mac) are in the panel's **Settings** tab. The rest goes in `~/.desk-panel/settings.json`, which is reread when it changes:
+Language, prayer times, adhan, CI tokens, what the small pill shows, and joining the panel to the notch (Mac) are in the panel's **Settings** tab. The rest goes in `~/.desk-panel/settings.json`, which is reread when it changes:
 
 ```json
 {
@@ -130,7 +164,7 @@ Language, adhan, CI tokens, what the small pill shows, and joining the panel to 
 }
 ```
 
-- **Prayer times:** the Mac finds your location by itself. On Windows and Linux, set it as above; the default is Jakarta.
+- **Prayer times:** turn them off in the Settings tab if you do not need them; the adhan and the Hijri date go with them, on the phone too. The Mac finds your location by itself. On Windows and Linux, set it as above; the default is Jakarta.
 - **Adhan:** put your own `adzan.mp3` (and `adzan-subuh.mp3` for Fajr) in `~/.desk-panel`.
 - **CI:** GitHub works right away if you are signed in with `gh`. Otherwise, and for GitLab, paste a token in the Settings tab. Your own repos are followed automatically; add others to `ciRepos`.
 - **YouTube on Mac:** turn on **Allow JavaScript from Apple Events** in the browser's developer menu. For Dia, open it through `~/Applications/Dia Panel.app`.
