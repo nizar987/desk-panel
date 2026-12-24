@@ -1,0 +1,5 @@
+<!-- Tawar's head, one colour as Android wants it in the status bar. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M4,3L9,6.5C11,6 13,6 15,6.5L20,3L21,13C21,18 17,21 12,21C7,21 3,18 3,13ZM8.5,11.5A1.5,1.5 0,1 0,8.5 14.5A1.5,1.5 0,1 0,8.5 11.5ZM15.5,11.5A1.5,1.5 0,1 0,15.5 14.5A1.5,1.5 0,1 0,15.5 11.5Z" />
+</vector>

@@ -1,6 +1,6 @@
 # PRD: desk panel live untuk Mac, Windows, dan Linux
 
-Status: v0.3 · 22 Desember 2026. Disesuaikan dengan kode yang ada. Fitur yang belum dibuat ada di bagian 10.
+Status: v0.3 · 22 Desember 2026. Disesuaikan dengan kode yang ada. Fitur yang belum dibuat ada di bagian 10. Aplikasi Android dan iPhone (10.1) sudah ada kodenya.
 
 ## 1. Ringkasan
 
@@ -29,7 +29,7 @@ Inspirasi: [PhoneBox](https://github.com/ersinkoc/phonebox) untuk panel datanya,
 
 **Bukan tujuan v1:**
 - Widget resmi macOS (WidgetKit) atau Notification Center.
-- Panel di HP, iPad, atau browser. Aplikasi mobile masuk rencana lanjutan (lihat 10.1).
+- Panel di iPad atau browser. Aplikasi HP dibuat setelah v1 (lihat 10.1).
 - Chat dengan AI atau mengetik prompt dari panel.
 - ChatGPT app atau Gemini web. Yang didukung hanya agent CLI di terminal.
 - Akun, cloud, atau sinkronisasi.
@@ -50,6 +50,7 @@ Developer yang bekerja lama di depan komputer dan menjalankan satu atau lebih AI
 | `desk-hook` | Script yang dipanggil oleh hooks Claude Code, Gemini CLI, dan Codex CLI, lalu meneruskan event ke bridge | `bash` + `curl` (start lebih cepat dari Node) |
 | Jendela melayang (Mac) | Menampilkan widget yang sama di atas semua jendela, karena Übersicht hanya bisa menggambar di lapisan desktop | Swift (AppKit + WKWebView), memuat server lokal Übersicht |
 | App desktop (Windows, Linux) | Menjalankan widget yang sama dalam jendela sendiri, membaca data komputer, dan menjalankan bridge | Tauri v2 (Rust + React) |
+| Aplikasi HP (Android, iPhone) | Menampilkan widget yang sama di HP lewat WiFi yang sama (lihat 10.1) | Tauri v2 (Rust + React) |
 | Installer | Memasang hooks ke config masing-masing agent, dengan backup dan uninstall | `bash` di Mac. Di Windows dan Linux berupa file `.exe`, `.deb`, `.rpm`, atau `.AppImage`; app menyiapkan bridge dan bertanya sebelum memasang hooks |
 
 ### 4.2 Alur data
@@ -97,11 +98,15 @@ desk-panel/
     ci.js           # status GitHub Actions dan GitLab
     prayer.js       # hitung jadwal salat
     settings.js     # pengaturan pengguna
+    phone.js        # listener terpisah untuk HP, pairing, dan token
+    cert.js         # sertifikat TLS untuk listener HP
+    qr.js           # gambar kode QR
     desk-hook       # dipanggil oleh hooks agent (bash + curl)
     desk-hook.js    # versi Node.js untuk Windows dan Linux
     agent-config.js # tambah/hapus hooks di config Claude, Codex, dan Gemini
   floater/          # jendela melayang Mac (Swift)
   desktop/          # app Tauri dan installer untuk Windows dan Linux
+  mobile/           # aplikasi HP (Tauri, Android dan iPhone)
   tests/            # node --test
   install.sh        # pasang semuanya di Mac (dengan backup)
   uninstall.sh      # hapus hooks, widget, dan LaunchAgent
@@ -268,16 +273,16 @@ Ketentuan:
 |---|---|---|
 | Sisa kuota | Pemakaian dan waktu isi ulang kuota Claude dan Codex | Kuota Gemini belum ada, karena Gemini CLI tidak mencatatnya |
 | CI | Status GitHub Actions dan pipeline GitLab dari repo milik pengguna, repo sesi AI yang aktif, dan repo tambahan. Ada notifikasi saat run lulus atau gagal | Hanya baca. GitHub bisa memakai login `gh`, sedangkan GitLab butuh token |
-| Jadwal salat | Waktu salat hari ini dihitung lokal dengan parameter Kemenag, adzan, serta hitung mundur imsak dan buka puasa saat Ramadan | Suara adzan disediakan pengguna. Lokasi otomatis hanya di Mac |
+| Jadwal salat | Waktu salat hari ini dihitung lokal dengan parameter Kemenag, adzan, serta hitung mundur imsak dan buka puasa saat Ramadan | Bisa dimatikan di Pengaturan: jadwal, adzan, notifikasi, dan tanggal Hijriah hilang dari komputer dan HP. Suara adzan disediakan pengguna. Lokasi otomatis hanya di Mac |
 | Agenda | Acara kalender berikutnya dalam 12 jam | Hanya di Mac |
 | Timer fokus | Fokus 25 menit lalu istirahat 5 menit, dengan notifikasi | Durasinya belum bisa diubah dari panel |
-| Pengaturan | Bahasa Indonesia/Inggris, adzan, isi pil, dan token CI | Lokasi manual dan repo tambahan diatur di `~/.desk-panel/settings.json` |
+| Pengaturan | Bahasa Indonesia/Inggris, jadwal salat, adzan, isi pil, token CI, dan akses dari HP | Lokasi manual dan repo tambahan diatur di `~/.desk-panel/settings.json` |
 
 ## 6. Keamanan
 
 Bridge bisa menyetujui perintah yang dijalankan AI di komputer pengguna, jadi bagian ini wajib.
 
-- Bridge hanya mendengarkan di `127.0.0.1`, tidak pernah di jaringan. Rencana aplikasi mobile memakai listener terpisah dengan aturan sendiri (lihat 10.1).
+- Bridge hanya mendengarkan di `127.0.0.1`, tidak pernah di jaringan. Aplikasi HP memakai listener terpisah yang mati secara default, dengan aturan sendiri (lihat 10.1).
 - Setiap request ke bridge wajib membawa token acak yang dibuat saat instalasi dan disimpan di `~/.desk-panel/token` (izin file `600`).
 - Bridge **menolak semua request yang punya header `Origin`**. Browser selalu mengirim header ini, sehingga website jahat tidak bisa mengirim persetujuan ke bridge lewat browser. Widget dan hooks memakai `curl` atau Node, yang tidak mengirim `Origin`.
 - Tidak ada persetujuan otomatis dalam kondisi apa pun (lihat 5.2).
@@ -331,49 +336,65 @@ Belum dibuat:
 - Klik di panel untuk membuka Activity Monitor.
 - Kuota Gemini, kalau Gemini CLI nanti menyediakan datanya.
 - Pengujian app dan installer Windows/Linux di komputer sungguhan, serta tanda tangan digital untuk installer Windows.
-- Aplikasi mobile yang tersambung ke komputer lewat WiFi yang sama (lihat 10.1).
+- Pengujian di iPhone sungguhan, notifikasi latar belakang, dan distribusi TestFlight atau App Store untuk iPhone (lihat 10.1).
 
 ### 10.1 Aplikasi mobile (WiFi lokal)
 
 Aplikasi pendamping di HP untuk memantau dan mengendalikan panel di komputer. Semuanya lokal: tanpa server, akun, atau cloud.
 
+Status: tahap 1–3 sudah ada kodenya untuk Android, di folder `mobile/`. Sudah diuji di satu HP (Android 13, 23 Desember 2026): pairing, kartu izin, jawaban yang diketik, timer fokus, dan tersambung lagi setelah terputus. Tombol musik belum diuji di HP. Tahap 4 (iPhone) sudah ada kodenya, tetapi belum diuji di iPhone sungguhan.
+
 **Alur menyambungkan:**
-1. Pengguna memilih "Sambungkan HP" di desktop, lalu desktop menampilkan QR.
+1. Pengguna menyalakan **Akses dari HP** di tab Pengaturan, lalu memilih **Sambungkan HP**. Desktop menampilkan QR yang berlaku 2 menit.
 2. Pengguna membuka aplikasi di HP dan memindai QR itu. HP dan komputer harus berada di WiFi yang sama.
 3. HP menukar kode dari QR dengan token khusus perangkat itu, lalu fitur panel muncul di HP.
 4. Berikutnya HP tersambung otomatis tanpa memindai ulang, selama aksesnya belum dicabut.
 
 **Fitur di HP:**
 
-| Fitur | Kebutuhan |
+| Fitur | Di HP |
 |---|---|
-| Sesi AI, kartu izin, kuota, CI, agenda, jadwal sholat, timer fokus | Data sudah tersedia di bridge |
-| Kontrol musik dan data komputer (CPU, RAM, disk, network, baterai) | Perlu ditambahkan ke bridge |
-| Pil mengambang | Diganti tampilan layar penuh |
+| Sesi AI, kuota, CI, agenda, jadwal salat | Isinya sama seperti di panel |
+| Kartu izin, timer fokus, menghentikan adzan | Bisa dijawab dan dikendalikan |
+| Kontrol musik dan data komputer (CPU, RAM, disk, network, baterai) | Dikirim panel di komputer ke bridge, hanya saat akses HP menyala |
+| Pil mengambang dan panel | Diganti **Kamar Tawar**: jam membuka salat, agenda, dan fokus; toples membuka kuota; komputer membuka CI, data komputer, dan tombol Putuskan. Lembar di bawahnya menampilkan sesi AI atau benda yang disentuh. Permintaan izin dan adzan yang mulai diputar muncul sendiri. Warna dinding, langit, matahari, dan bulan bergeser mengikuti jam dan jadwal salat. Saat tidak ada yang bekerja, Tawar bergantian ngeteh, main benang, membaca, dan rebahan |
+| Notifikasi (Android) | Muncul saat AI minta izin atau bertanya dan saat CI lulus atau gagal, juga saat aplikasi ditutup atau HP terkunci. Mengetuknya membuka aplikasi. Bisa dimatikan di benda komputer |
+| Pengaturan | Hanya notifikasi. Yang lain diubah di komputer |
 
 **Keamanan (wajib):**
-- Bridge utama tetap hanya di `127.0.0.1`. HP memakai listener terpisah yang mati secara default dan baru aktif setelah pengguna menyalakannya.
+- Bridge utama tetap hanya di `127.0.0.1`. HP memakai listener terpisah (port 47822) yang mati secara default dan baru aktif setelah pengguna menyalakannya.
 - Koneksi selalu terenkripsi (TLS). HP hanya menerima sertifikat yang sidik jarinya cocok dengan yang ada di QR.
 - QR berisi alamat lokal, port, sidik jari sertifikat, dan kode sekali pakai yang cepat kedaluwarsa. Token utama bridge tidak pernah dikirim ke HP.
-- Tiap HP punya token sendiri yang bisa dilihat dan dicabut dari desktop.
+- Tiap HP punya token sendiri. HP yang tersambung terlihat di desktop dan aksesnya bisa dicabut kapan saja. Desktop hanya menyimpan hash tokennya.
 - Aturan izin di 5.2 tetap berlaku: tidak ada persetujuan otomatis, dan keputusan dari HP dicatat di log beserta nama perangkatnya.
 
-**Teknologi:** Tauri v2 dengan plugin barcode scanner, memakai ulang sebagian kode React yang ada.
+**Notifikasi di latar belakang (Android):**
+- Layanan latar depan (*foreground service*) di proses sendiri menunggu kabar dari bridge lewat WiFi yang sama. Bridge menahan jawabannya sampai ada kabar, paling lama 2 menit, supaya HP bisa tidur di antaranya. Tanpa server dan tanpa Firebase.
+- Notifikasi menyebut agent, tool, dan project, tetapi tidak pernah isi perintahnya, dan tidak punya tombol Izinkan. Jawaban diberikan di aplikasi, tempat isi perintah terlihat utuh.
+- HP yang hanya mendengarkan tidak menahan permintaan. Kalau tidak ada panel yang terbuka di komputer atau HP, permintaan langsung ke terminal, dan HP diberi tahu untuk menjawab di sana.
+- Notifikasi permintaan hilang sendiri setelah dijawab di mana pun.
+
+**Teknologi:** Tauri v2 dengan plugin barcode scanner, memakai ulang seluruh tampilan widget.
 
 **Tahapan:**
 1. Android: sambungkan lewat QR dan tampilan baca saja.
 2. Tombol Izinkan dan Tolak, serta aksi lain yang sudah ada di bridge.
 3. Kontrol musik dan data komputer.
-4. iOS. Distribusi lewat TestFlight atau App Store butuh akun Apple Developer berbayar.
+4. iPhone: fitur yang sama selama aplikasi terbuka, tanpa notifikasi latar belakang. Pengguna membangun dan memasangnya sendiri dengan akun Apple gratis (langkahnya di README). Distribusi lewat TestFlight atau App Store butuh akun Apple Developer berbayar.
 
 **Bukan tujuan:**
-- Notifikasi saat HP terkunci atau aplikasi ditutup. Informasi hanya live selama aplikasi terbuka.
+- Notifikasi saat HP di luar WiFi yang sama. Itu butuh server.
 - Akses dari luar WiFi yang sama.
 
 **Batasan:**
 - Komputer harus menyala dan tidak sleep.
 - WiFi yang memblokir koneksi antarperangkat (sering di kantor atau kafe) tidak bisa dipakai. Aplikasi menampilkan pesan yang jelas saat komputer tidak ditemukan.
-- IP komputer bisa berubah, jadi HP perlu cara menemukan komputer lagi tanpa memindai ulang, misalnya mDNS. Ini perlu diuji di tahap pertama.
+- IP komputer bisa berubah. Kalau komputer tidak menjawab di alamat lama, HP mencarinya di jaringan /24 yang sama dan hanya menerima sertifikat yang cocok. Di jaringan yang lebih besar, HP mungkin perlu memindai ulang.
+- Beberapa merek HP (misalnya Xiaomi, Oppo, dan Vivo) mematikan layanan latar belakang. Pengguna perlu mengizinkan mulai otomatis dan baterai tanpa batasan.
+- Kalau IP komputer berubah, notifikasi berhenti sampai aplikasi dibuka sekali; aplikasi yang mencari alamat barunya.
+- iPhone menghentikan aplikasi di latar belakang. Notifikasi saat aplikasi ditutup butuh server push Apple atau izin khusus dari Apple, jadi tidak dibuat.
+- iPhone meminta izin Jaringan Lokal saat pertama menyambung. Kalau ditolak, aplikasi menunjukkan tempat menyalakannya.
+- Android 17 mewajibkan izin jaringan lokal untuk aplikasi dengan target SDK 37. Aplikasi ini memakai target 36, jadi izin itu perlu ditambahkan saat targetnya dinaikkan.
 
 ## 11. Risiko
 
@@ -398,7 +419,7 @@ Aplikasi pendamping di HP untuk memantau dan mengendalikan panel di komputer. Se
 3. ~~Status Claude Code v1 atau v2~~ → diputuskan: **v1**, bersama Gemini CLI dan Codex CLI.
 4. ~~Batas waktu menunggu jawaban~~ → diputuskan: **tanpa batas waktu**, dengan pengaman di 5.2.
 5. ~~Pindah ke app Swift supaya pil menyatu dengan notch~~ → diputuskan: **tetap Übersicht** untuk isi panel, ditambah jendela melayang kecil dari Swift supaya panel tidak tertutup jendela lain. Pil berada di bawah notch.
-6. ~~Koneksi dan notifikasi aplikasi mobile~~ → diputuskan: **WiFi lokal tanpa server**, dan tidak ada notifikasi saat HP terkunci (lihat 10.1).
+6. ~~Koneksi dan notifikasi aplikasi mobile~~ → diputuskan: **WiFi lokal tanpa server**. Notifikasi tetap muncul saat HP terkunci, selama di WiFi yang sama (diubah 23 Desember 2026, lihat 10.1).
 
 ## 13. Referensi
 

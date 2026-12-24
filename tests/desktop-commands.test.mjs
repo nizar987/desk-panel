@@ -24,6 +24,7 @@ test('decide: allow, deny, terminal and answers, like decide.sh', () => {
 test('settings: every action settings.sh knows, nothing else', () => {
   const s = args => toAction(`desk-panel.widget/settings.sh ${args}`);
   assert.deepEqual(s('lang en'), { bridge: { path: 'settings', body: { lang: 'en' } } });
+  assert.deepEqual(s('prayer off'), { bridge: { path: 'settings', body: { prayer: false } } });
   assert.deepEqual(s('adzan off'), { bridge: { path: 'settings', body: { adzan: false } } });
   assert.deepEqual(s('pill status,cpu'), { bridge: { path: 'settings', body: { pill: ['status', 'cpu'] } } });
   assert.deepEqual(s('pill'), { bridge: { path: 'settings', body: { pill: [] } } });
@@ -40,6 +41,11 @@ test('settings: every action settings.sh knows, nothing else', () => {
   assert.equal(s('token bitbucket gho_abc12345'), null);
   assert.deepEqual(s('gitlabhost git.acme.io:8443'), { bridge: { path: 'settings', body: { gitlabHost: 'git.acme.io:8443' } } });
   assert.equal(s('gitlabhost Evil/Host'), null);
+  assert.deepEqual(s('phone on'), { bridge: { path: 'settings', body: { phone: true } } });
+  assert.deepEqual(s('phone pair'), { bridge: { path: 'phone', body: { action: 'pair' } } });
+  assert.deepEqual(s('phone revoke Ab3_-xYz'), { bridge: { path: 'phone', body: { action: 'revoke', id: 'Ab3_-xYz' } } });
+  assert.equal(s('phone revoke x'), null);
+  assert.equal(s('phone reboot'), null);
 });
 
 test('media goes to the app; Mac-only commands do nothing', () => {

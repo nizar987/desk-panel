@@ -1,0 +1,2 @@
+NSCameraUsageDescription = "Scans the QR code on your computer to connect this phone.";
+NSLocalNetworkUsageDescription = "Shows the panel of your computer on the same WiFi.";

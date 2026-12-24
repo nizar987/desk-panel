@@ -208,12 +208,17 @@ export const packAnswers = answers => btoa(Array.from(new TextEncoder().encode(J
 // Hijri date from the Umm al-Qura calendar, offline: { text, month } (month 9 is Ramadan). Kemenag fixes its months
 // by sighting, so its date can differ by a day. null where the engine lacks that calendar (Intl would quietly fall
 // back to the Gregorian one).
+// Only the numbers come from Intl: Android's WebView has the calendar but not its month names ("July 14, 1448 BC").
+const HIJRI_MONTHS = {
+  id: ['Muharam', 'Safar', 'Rabiulawal', 'Rabiulakhir', 'Jumadilawal', 'Jumadilakhir', 'Rajab', 'Syakban', 'Ramadan', 'Syawal', 'Zulkaidah', 'Zulhijah'],
+  en: ['Muharram', 'Safar', 'Rabiʻ I', 'Rabiʻ II', 'Jumada I', 'Jumada II', 'Rajab', 'Shaʻban', 'Ramadan', 'Shawwal', 'Dhuʻl-Qiʻdah', 'Dhuʻl-Hijjah'],
+};
 export function hijri(now, lang = 'id') {
-  const fmt = (loc, opts) => new Intl.DateTimeFormat(`${loc}-u-ca-islamic-umalqura`, opts);
-  const full = fmt(lang === 'en' ? 'en' : 'id', { day: 'numeric', month: 'long', year: 'numeric' });
-  if (full.resolvedOptions().calendar !== 'islamic-umalqura') return null;
-  const month = fmt('en', { month: 'numeric' }).formatToParts(now).find(p => p.type === 'month');
-  return { text: full.format(now), month: Number(month && month.value) };
+  const fmt = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'numeric', year: 'numeric' });
+  if (fmt.resolvedOptions().calendar !== 'islamic-umalqura') return null;
+  const { day, month, year } = Object.fromEntries(fmt.formatToParts(now).map(p => [p.type, p.value]));
+  const name = HIJRI_MONTHS[lang === 'en' ? 'en' : 'id'][month - 1];
+  return { text: lang === 'en' ? `${name} ${day}, ${year} AH` : `${day} ${name} ${year} H`, month: Number(month) };
 }
 
 export const IMSAK_MIN = 10; // Kemenag: imsak is 10 minutes before Subuh
