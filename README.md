@@ -178,6 +178,8 @@ Language, prayer times, adhan, CI tokens, what the small pill shows, and joining
 - To show the Claude usage limit, the bridge reads Claude Code's sign-in token. It is only sent to `api.anthropic.com`, and never stored or logged.
 - CI tokens are saved in `~/.desk-panel/settings.json`, readable only by you, and only sent to their own host.
 
+To report a security problem, see [SECURITY.md](SECURITY.md).
+
 ## Tests
 
 ```bash
